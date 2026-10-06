@@ -13,6 +13,7 @@ const { parseStatus, updateStatus } = require('./profileStatus');
 const registerProfiles = require('./profiles');
 const registerPreferences = require('./preferences');
 const registerEncryptionKeys = require('./encryptionKeys');
+const { validateCallbackUrl } = require('../webhookCallback');
 
 const PUSH_SCOPES = ['all', 'mentions'];
 
@@ -27,6 +28,14 @@ module.exports = function register(socket, ctx) {
   function savedPicture(column) {
     const url = db.prepare('SELECT avatar, border FROM users WHERE id = ?').get(socket.user.id)?.[column];
     return isValidUploadPath(url) ? url : null;
+  }
+
+  // A display name may not be anyone else's login name, even when that person
+  // shows a display name of their own. The shared handler checks the rest.
+  function isOthersLoginName(data) {
+    const { error, value } = normalizeDisplayName(typeof data?.username === 'string' ? data.username : '');
+    if (error || value === socket.user.displayName) return false;
+    return !!db.prepare('SELECT 1 FROM users WHERE id != ? AND LOWER(username) = LOWER(?)').get(socket.user.id, value);
   }
 
   registerProfiles(socket, {
@@ -57,8 +66,13 @@ module.exports = function register(socket, ctx) {
         if (channelCode) socket.to(`channel:${channelCode}`).emit('user-renamed', { channelCode, ...names });
       },
     },
-  });
-  registerPreferences(socket, ctx);
+  }, (event, handler) => socket.on(event, event !== 'rename-user' ? handler : (data) => (
+    isOthersLoginName(data) ? socket.emit('error-msg', 'That display name is already taken on this server') : handler(data)
+  )));
+  // A guest has no account to recover, so the recovery-codes notice stays off.
+  registerPreferences(socket, ctx, (event, handler) => socket.on(event, event !== 'get-recovery-notice-state' ? handler : () => (
+    socket.user.isGuest ? socket.emit('recovery-notice-state', { show: false }) : handler()
+  )));
   registerEncryptionKeys(socket, ctx);
 
   // ── Avatar ──────────────────────────────────────────────
@@ -169,6 +183,8 @@ module.exports = function register(socket, ctx) {
     // be a public push service: a client-chosen endpoint on the server's own
     // network was a way to make it send requests there. A self-hosted ntfy
     // next to Haven is the exception HAVEN_ALLOW_PRIVATE_CALLBACKS opts into.
+    if (endpoint.length > 1024 || keys.p256dh.length > 256 || keys.auth.length > 256) return;
+    if (!validateCallbackUrl(endpoint, process.env.HAVEN_ALLOW_PRIVATE_CALLBACKS === 'true')) return;
     try {
       await require('../webhookCallback').resolveCallbackDestination(endpoint,
         { allowPrivateCallbacks: process.env.HAVEN_ALLOW_PRIVATE_CALLBACKS === 'true' });
@@ -578,7 +594,7 @@ module.exports = function register(socket, ctx) {
           SELECT id FROM users
           WHERE id != ?
             AND (LOWER(display_name) = LOWER(?)
-                 OR (display_name IS NULL AND LOWER(username) = LOWER(?)))
+                 OR LOWER(username) = LOWER(?))
           LIMIT 1
         `).get(targetId, raw, raw);
         if (conflict) {
