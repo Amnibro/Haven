@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const { pollVotesView } = require('../polls');
 const { runSync, deliverSteps } = require('../db/transactionSteps');
@@ -46,7 +47,7 @@ module.exports = function register(socket, ctx) {
   const { io, db, state, userHasPermission, getUserEffectiveLevel, getChannelRoleChain,
           sendPushNotifications, fireWebhookCallbacks, fireWebhookEvent, processSlashCommand,
           touchVoiceActivity, floodCheck, enforceAutomod, parseFerryTarget, ferryRelay, ferryRelayReply,
-          logAudit, messageLog } = ctx;
+          logAudit, messageLog, broadcastChannelLists } = ctx;
   const { slowModeTracker } = state;
   // Who deleted, for bots that hear of deletes (src/messageLog.js).
   const actingPerson = () => ({ id: socket.user.id, username: socket.user.username, displayName: socket.user.displayName });
@@ -125,6 +126,101 @@ module.exports = function register(socket, ctx) {
       while ((m = UPLOAD_PATH_RE.exec(r.content || '')) !== null) rels.push(m[1]);
       for (const rel of releasableUploads(db, rels, [r.user_id])) await storage.softDelete(rel);
     }
+  }
+
+  // The client renders a whole-message `[file:name](url|size)` as an
+  // attachment card (download link / inline player). Real ones always point
+  // at a file on this server; anything else is a disguised external link.
+  function isForgedFileCard(content) {
+    const m = typeof content === 'string' ? content.match(/^\[file:(.+?)\]\((.+?)\|(.+?)\)$/) : null;
+    return !!m && !UPLOAD_PATH_EXACT_RE.test(m[2]);
+  }
+
+  // ── Forum topic status, kind and subtasks ───────────────
+  function parseRequestStatus(v) {
+    return v === 'planned' || v === 'in_progress' || v === 'blocked' || v === 'review' || v === 'complete' ? v : null;
+  }
+  function parseTopicKind(v) {
+    return v === 'request' || v === 'report' || v === 'bug' || v === 'feature' || v === 'chore'
+      || v === 'idea' || v === 'docs' || v === 'showcase' || v === 'hobby' || v === 'chat'
+      || v === 'discussion' || v === 'announcement' ? v : null;
+  }
+  function parseTopicTagList(raw) {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    const seen = new Set();
+    for (const t of raw) {
+      const name = String(t || '').trim().replace(/\s+/g, ' ').slice(0, 30);
+      if (!name || seen.has(name.toLowerCase())) continue;
+      seen.add(name.toLowerCase());
+      out.push(name);
+      if (out.length >= 8) break;
+    }
+    return out;
+  }
+  function absorbForumTags(channel, names) {
+    if (!channel || !names || !names.length || typeof broadcastChannelLists !== 'function') return;
+    const cur = parseChannelTags(channel.forum_tags);
+    const seen = new Set(cur.map((t) => t.name.toLowerCase()));
+    let added = false;
+    for (const name of names) {
+      if (seen.has(name.toLowerCase())) continue;
+      cur.push({ name });
+      seen.add(name.toLowerCase());
+      added = true;
+      if (cur.length >= 40) break;
+    }
+    if (!added) return;
+    db.prepare('UPDATE channels SET forum_tags = ? WHERE id = ?').run(JSON.stringify(cur), channel.id);
+    channel.forum_tags = JSON.stringify(cur);
+    try { broadcastChannelLists(); } catch { /* list refresh is best-effort */ }
+  }
+  function parseSubtasks(raw) {
+    let arr = raw;
+    if (typeof raw === 'string') {
+      try { arr = JSON.parse(raw); } catch { return []; }
+    }
+    if (!Array.isArray(arr)) return [];
+    const out = [];
+    const seen = new Set();
+    for (const item of arr.slice(0, 40)) {
+      let title = '';
+      let done = false;
+      let id = '';
+      if (typeof item === 'string') title = item.trim();
+      else if (item && typeof item === 'object') {
+        title = String(item.title || '').trim();
+        done = !!item.done;
+        if (typeof item.id === 'string' && /^[a-zA-Z0-9_-]{1,16}$/.test(item.id)) id = item.id;
+      }
+      title = title.slice(0, 140);
+      if (!title) continue;
+      if (!id || seen.has(id)) id = crypto.randomBytes(4).toString('hex');
+      seen.add(id);
+      out.push({ id, title, done });
+    }
+    return out;
+  }
+  // A page of topics (forumLists.js) with the status, kind and subtasks its
+  // shared query does not read. Filtering by status or kind reads every topic
+  // in the chosen order (SQLite takes LIMIT -1 as no limit), then cuts the
+  // page from those that match. A topic with no kind counts as a feature.
+  function boardTopics(channel, data, around) {
+    const list = { ...topicList(data), around };
+    const status = parseRequestStatus(data.requestStatus);
+    const kind = parseTopicKind(data.topicKind);
+    const filtered = !!(status || kind);
+    const topics = runSync(forumTopics(db, channel, socket.user, filtered ? { ...list, limit: -1 } : list));
+    const fields = db.prepare('SELECT request_status, topic_kind, subtasks FROM messages WHERE id = ?');
+    for (const topic of topics) Object.assign(topic, fields.get(topic.id));
+    if (!filtered) return topics;
+    const centered = around && !list.before && !list.after;
+    const matches = topics.filter(t => (centered && t.id === around)
+      || ((!status || t.request_status === status) && (!kind || (t.topic_kind || 'feature') === kind)));
+    if (!centered) return matches.slice(0, list.limit);
+    const half = Math.floor(list.limit / 2);
+    const at = matches.findIndex(t => t.id === around);
+    return matches.slice(Math.max(0, at - half), at + half + 1);
   }
 
   // ── Get message history ─────────────────────────────────
@@ -243,7 +339,7 @@ module.exports = function register(socket, ctx) {
     // desktop, long enough on a small board to drop the connection.
     let messages;
     if (channel.is_forum) {
-      messages = runSync(forumTopics(db, channel, socket.user, { ...topicList(data), around: center }));
+      messages = boardTopics(channel, data, center);
     } else if (before) {
       messages = db.prepare(`
         SELECT m.id, m.content, m.created_at, m.reply_to, m.edited_at, m.is_webhook, m.webhook_username, m.webhook_avatar, m.imported_from, m.is_archived, m.poll_data, m.burn_seconds, m.burning_started_at, m.destruct_at, m.persona_id, m.persona_username, m.persona_avatar, m.break_chain, m.ferry_target, m.type, m.silent, m.nsfw,
@@ -424,6 +520,9 @@ module.exports = function register(socket, ctx) {
       if (threadNew && obj.thread && threadNew.has(m.id)) obj.thread = { ...obj.thread, newCount: threadNew.get(m.id) };
       const atags = attachmentTagMap.get(m.id);
       if (atags && atags.length) obj.attachmentTags = atags;
+      if ('request_status' in m) obj.request_status = parseRequestStatus(m.request_status);
+      if ('topic_kind' in m) obj.topic_kind = parseTopicKind(m.topic_kind);
+      if ('subtasks' in m) obj.subtasks = parseSubtasks(m.subtasks);
       // Sent only when set, so ordinary messages carry nothing extra.
       if (m.nsfw) obj.nsfw = true; else delete obj.nsfw;
       if (m.poll_data) {
@@ -715,6 +814,8 @@ module.exports = function register(socket, ctx) {
     if (!member && (!socket.user.isAdmin || channel.is_dm)) {
       return socket.emit('error-msg', 'Not a member of this channel');
     }
+    // Up to 5000 rows plus disk stats per call: share search's tighter bucket.
+    if (floodCheck('search')) return;
 
     // Pull every message in this channel that mentions /uploads/ or http(s)://
     // Cap at 5000 to avoid pathological loads on giant channels.
@@ -1204,17 +1305,25 @@ module.exports = function register(socket, ctx) {
     // ignored outside forum channels so a stale client cannot tag chat.
     let topicTitle = null;
     let topicTags = null;
+    let topicStatus = null;
+    let topicKind = null;
+    let topicSubtasks = null;
     let topicNsfw = 0;
     if (channel.is_forum) {
       if (typeof data.title === 'string' && data.title.trim()) topicTitle = sanitizeText(data.title.trim().replace(/\s+/g, ' ').slice(0, 120)) || null;
       if (topicTitle && enforceAutomod(topicTitle, { surface: channel.is_dm ? 'dm' : 'message', channelId: channel.id })) return;
       // The poster can mark the topic NSFW (#5633).
       if (data.nsfw === true) topicNsfw = 1;
-      const allowed = new Set(parseChannelTags(channel.forum_tags).map(t => t.name));
-      if (Array.isArray(data.tags)) {
-        const picked = [...new Set(data.tags.filter(t => typeof t === 'string').map(t => t.trim()).filter(t => allowed.has(t)))].slice(0, 5);
-        if (picked.length) topicTags = JSON.stringify(picked);
+      const picked = parseTopicTagList(data.tags);
+      if (picked.length) {
+        topicTags = JSON.stringify(picked);
+        absorbForumTags(channel, picked);
       }
+      topicKind = parseTopicKind(data.topicKind) || 'discussion';
+      const boardKind = topicKind === 'request' || topicKind === 'report' || topicKind === 'bug' || topicKind === 'feature' || topicKind === 'chore' || topicKind === 'idea' || topicKind === 'docs';
+      topicStatus = boardKind ? (parseRequestStatus(data.requestStatus) || 'planned') : parseRequestStatus(data.requestStatus);
+      const sub = parseSubtasks(data.subtasks);
+      if (sub.length) topicSubtasks = JSON.stringify(sub);
     }
 
     const member = db.prepare(
@@ -1499,12 +1608,18 @@ module.exports = function register(socket, ctx) {
       e2eFiles = e2eFiles.length ? JSON.stringify([...new Set(e2eFiles)]) : null;
     }
 
+    if (isForgedFileCard(finalContent)) return socket.emit('error-msg', 'Attachments must be uploaded to this server');
+
     try {
       const result = insertMessage(db, {
         channelId: channel.id, userId: socket.user.id, content: finalContent, replyTo, burnSeconds,
         personaId, personaUsername, personaAvatar, breakChain, ferryLabel,
         topicTitle, topicTags, topicNsfw, e2eFiles, destructAt, silent,
       });
+      if (topicStatus || topicKind || topicSubtasks) {
+        db.prepare('UPDATE messages SET request_status = ?, topic_kind = ?, subtasks = ? WHERE id = ?')
+          .run(topicStatus, topicKind, topicSubtasks, result.lastInsertRowid);
+      }
       if (destructAt) selfDestruct.schedule(destructAt);
 
       // Attachment tags (#tagging): the composer sends `attachmentTags` alongside
@@ -1558,6 +1673,9 @@ module.exports = function register(socket, ctx) {
         content: finalContent,
         title: topicTitle || undefined,
         tags: topicTags ? JSON.parse(topicTags) : undefined,
+        request_status: topicStatus || undefined,
+        topic_kind: topicKind || undefined,
+        subtasks: topicSubtasks ? JSON.parse(topicSubtasks) : undefined,
         nsfw: topicNsfw ? true : undefined,
         created_at: new Date().toISOString(),
         username: personaUsername || socket.user.displayName,
@@ -1921,6 +2039,7 @@ module.exports = function register(socket, ctx) {
     if (wait) return cb({ error: wait.message, newAccountWait: wait.minutes });
     const content = pingSafe(sanitizeText(data.content.trim()), socket.user.id, channel.id);
     if (!content) return cb({ error: 'Nothing to send' });
+    if (isForgedFileCard(content)) return cb({ error: 'Attachments must be uploaded to this server' });
     // The same checks a live send gets, at the moment it is queued.
     if (enforceAutomod(content, { surface: 'message', channelId: channel.id, markdown: true })) return cb({ error: 'That message was blocked' });
     const pending = db.prepare('SELECT COUNT(*) AS c FROM scheduled_messages WHERE user_id = ?').get(socket.user.id).c;
@@ -1952,6 +2071,7 @@ module.exports = function register(socket, ctx) {
     const chRow = db.prepare('SELECT id, is_dm, text_enabled, media_enabled FROM channels WHERE id = ?').get(row.channel_id);
     const refusal = chRow ? scheduleRefusal(content, chRow, socket.user.isAdmin) : 'Channel not found';
     if (refusal) return cb({ error: refusal });
+    if (isForgedFileCard(content)) return cb({ error: 'Attachments must be uploaded to this server' });
     if (enforceAutomod(content, { surface: 'edit', channelId: row.channel_id, markdown: true })) return cb({ error: 'That message was blocked' });
     db.prepare('UPDATE scheduled_messages SET content = ?, send_at = ? WHERE id = ?').run(content, sendAt, row.id);
     cb({ success: true, items: scheduledList(socket.user.id) });
@@ -2064,6 +2184,32 @@ module.exports = function register(socket, ctx) {
     try { const a = JSON.parse(raw); return Array.isArray(a) ? a.filter(t => t && typeof t.name === 'string') : []; } catch { return []; }
   }
 
+  // The topic fields the shared set-topic-meta handler (forumTopics.js) does
+  // not know: free-form tags, status, kind and subtasks. All but the tags
+  // change only when the editor sent them. Answers what the topic now holds.
+  function saveTopicFields(messageId, data) {
+    const tags = parseTopicTagList(data.tags);
+    if (tags.length) {
+      absorbForumTags(db.prepare('SELECT c.id, c.forum_tags FROM messages m JOIN channels c ON c.id = m.channel_id WHERE m.id = ?').get(messageId), tags);
+    }
+    const requestStatus = parseRequestStatus(data.requestStatus);
+    const topicKind = parseTopicKind(data.topicKind);
+    db.prepare('UPDATE messages SET tags = ? WHERE id = ?').run(tags.length ? JSON.stringify(tags) : null, messageId);
+    if (data.requestStatus === null || requestStatus) db.prepare('UPDATE messages SET request_status = ? WHERE id = ?').run(requestStatus, messageId);
+    if (data.topicKind === null || topicKind) db.prepare('UPDATE messages SET topic_kind = ? WHERE id = ?').run(topicKind, messageId);
+    if (Array.isArray(data.subtasks) || typeof data.subtasks === 'string') {
+      const subtasks = parseSubtasks(data.subtasks);
+      db.prepare('UPDATE messages SET subtasks = ? WHERE id = ?').run(subtasks.length ? JSON.stringify(subtasks) : null, messageId);
+    }
+    const row = db.prepare('SELECT request_status, topic_kind, subtasks FROM messages WHERE id = ?').get(messageId) || {};
+    return {
+      tags,
+      request_status: parseRequestStatus(row.request_status),
+      topic_kind: parseTopicKind(row.topic_kind),
+      subtasks: parseSubtasks(row.subtasks),
+    };
+  }
+
   // "You are muted for N more minutes", or null when the user has no active
   // mute. Sends, edits and reactions in the server's channels all go through
   // it; DMs are exempt (#5640).
@@ -2134,6 +2280,7 @@ module.exports = function register(socket, ctx) {
     // The channel's text and media switches hold for edits as for sends.
     if (channel.text_enabled === 0 && !channel.is_dm && !mediaGroup.isMediaOnly(newContent)) return socket.emit('error-msg', 'Text messages are disabled in this channel');
     if (channel.media_enabled === 0 && !channel.is_dm && !socket.user.isAdmin && mediaGroup.hasMedia(newContent)) return socket.emit('error-msg', 'Media uploads are disabled in this channel');
+    if (isForgedFileCard(newContent)) return socket.emit('error-msg', 'Attachments must be uploaded to this server');
 
     // Edits get the same link policy as sends. Without this the filter is
     // trivially bypassed: post something harmless, then edit the payload in.
@@ -2373,8 +2520,30 @@ module.exports = function register(socket, ctx) {
     }),
   };
   registerPolls(socket, shared);
-  registerForumTopics(socket, shared);
   registerTopicCohosts(socket, shared);
+  // The shared handler makes every check and saves the title, closed and NSFW.
+  // Only once it announces that are the fields above saved, so they go out in
+  // the same update and its audit entry names the tags the topic really has.
+  // It also tells the room about a co-host's first edit through io.sockets.
+  socket.on('set-topic-meta', (data) => {
+    let fields = {};
+    const topicIo = {
+      sockets: io.sockets,
+      to: (room) => ({
+        emit(event, update) {
+          try {
+            fields = saveTopicFields(update.messageId, data);
+          } catch (err) {
+            console.error('set-topic-meta error:', err);
+            socket.emit('error-msg', 'Failed to update the topic');
+          }
+          io.to(room).emit(event, { ...update, ...fields });
+        },
+      }),
+    };
+    const auditTopic = (entry) => logAudit?.({ ...entry, details: { ...entry.details, ...(fields.tags && { tags: fields.tags }) } });
+    registerForumTopics(socket, { ...shared, io: topicIo, logAudit: auditTopic }, (_event, handler) => handler(data));
+  });
 
   // ═══════════════════════════════════════════════════════
   // THREADS
@@ -2540,6 +2709,7 @@ module.exports = function register(socket, ctx) {
 
     const safeContent = pingSafe(content, socket.user.id, channel.id);
     if (!safeContent && !parts.any) return;
+    if (isForgedFileCard(safeContent)) return socket.emit('error-msg', 'Attachments must be uploaded to this server');
 
     let replyTo = isInt(data.replyTo) ? data.replyTo : null;
     const blog = runSync(forumBlog.blogMode(db, channel.id));
