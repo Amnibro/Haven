@@ -18,6 +18,15 @@ const { registerGroupDms } = require('./groupDms');
 module.exports = function register(socket, ctx) {
   const { db } = ctx;
   const keyReads = createEncryptionKeyReads(db);
+  // Runs before groupKeys' handler on the same payload: a key entry that is
+  // not an object with an integer recipientId clears the list, so that
+  // handler refuses it as a malformed publication instead of throwing on it.
+  socket.on('publish-group-epoch', (data) => {
+    if (data && typeof data === 'object' && Array.isArray(data.keys)
+      && data.keys.some((k) => !k || typeof k !== 'object' || !isInt(k.recipientId))) {
+      data.keys = null;
+    }
+  });
   registerGroupDms(socket, socket.on.bind(socket), ctx);
   socket.on('get-group-invites', () => {
     socket.emit('group-dm-invites', { invites: listInvites(db, socket.user.id) });
