@@ -3,6 +3,7 @@
 const { isInt, CHANNEL_NAME_RE, NEW_DMS_PER_HOUR } = require('./helpers');
 const { removeChannelMember } = require('../channelMemberRemoval');
 
+const userBlocks = require('../userBlocks');
 const { reachableChannel } = require('./channelAccess');
 const channelStructure = require('./channelStructure');
 const channelManagement = require('./channelManagement');
@@ -1254,6 +1255,8 @@ module.exports = function register(socket, ctx) {
       return;
     }
     if (!isSelfDm) {
+      // No new 1:1 DM between two people when either blocked the other.
+      if (userBlocks.blockedEitherWay(db, socket.user.id, targetId)) return socket.emit('error-msg', userBlocks.DM_BLOCKED_ERROR);
       if (refuseYoungAccount(null)) return;
       // Someone who may not see the server's members cannot open a new
       // conversation with one of them (#5931). A conversation that already

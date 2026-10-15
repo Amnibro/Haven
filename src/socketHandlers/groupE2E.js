@@ -10,8 +10,10 @@
  *   - epochs are append-only and strictly sequential
  *   - a member reads only their own wrapped blob
  */
+const userBlocks = require('../userBlocks');
 const createEncryptionKeyReads = require('../db/encryptionKeys');
-const { listInvites } = require('../db/groupDms');
+const { listInvites, channel: groupChannel, member: isMember, rosterIds } = require('../db/groupDms');
+const { runSync } = require('../db/transactionSteps');
 const { isInt } = require('./helpers');
 const { registerGroupDms } = require('./groupDms');
 
@@ -92,5 +94,24 @@ module.exports = function register(socket, ctx) {
       console.error('Get signing key error:', err);
       socket.emit('error-msg', 'Failed to get signing key');
     }
+  });
+
+  // Someone who blocked you cannot be put in a group with you by you
+  // (src/userBlocks.js). The group handlers live in groupDms.js; this runs
+  // ahead of them and drops a refused request before they see it. Only the
+  // people a request would newly add count, as in invite-group-dm. Blocks
+  // live in the SQLite database only, so PostgreSQL requests pass through.
+  socket.use(([event, data], next) => {
+    if ((event !== 'start-group-dm' && event !== 'invite-group-dm') || !data || typeof data !== 'object'
+      || db.kind === 'postgres') return next();
+    let ids = Array.isArray(data.userIds) ? data.userIds.filter(isInt) : [];
+    if (event === 'invite-group-dm') {
+      const ch = groupChannel(db, data.code, { groupOnly: true });
+      if (!ch || !isMember(db, ch.id, socket.user.id)) return next();
+      const roster = runSync(rosterIds(db, ch.id));
+      ids = ids.filter((id) => !roster.includes(id));
+    }
+    if (!userBlocks.whoBlocked(db, socket.user.id, ids).length) return next();
+    socket.emit('error-msg', userBlocks.GROUP_BLOCKED_ERROR);
   });
 };
