@@ -6,8 +6,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Haven uses [Sema
 
 ---
 
-## [4.33.0] - Unreleased
+## [Unreleased]
 
+Data & privacy: delete your messages older than a chosen age, delete them
+automatically, download your data, and block people.
+
+### Added
+- Settings, Data & privacy, with the same four items on the web, Android and iOS:
+  - Delete my messages: all of them, or only those older than 1 day, 7 days, 30 days, 90 days or 1 year. Messages a moderator protected stay. Shown when the server allows members to delete their own messages, as before.
+  - Auto-delete my messages: Off, 1 day, 7 days, 30 days, 90 days or 1 year. Your messages are deleted once they pass that age, checked every 15 minutes. Turning it on asks for your password; it pauses, without forgetting your choice, while the server does not allow self-deletion.
+  - Export my data: one JSON file with your account, your settings and every message you wrote. Encrypted DMs are included as they are stored on the server, still encrypted. Three exports an hour.
+  - Blocked users, with Unblock.
+- Block from someone's profile or by right-clicking them. Their messages in channels and groups fold into a "Blocked message · Show" row, their typing is hidden, and they make no sound, pop-up, push or unread count. A 1:1 DM between you is closed both ways, calls included, and someone who blocked you cannot be added to a group by you. They are not told.
+- The session list names the Haven apps for Android and iOS, with the phone's model.
+
+## [4.33.0] - Unreleased
 
 ### Added
 - Manage channels: one window for moving, tagging and ordering channels. Tick as many channels as you like (Shift+click ticks a range), then move them under another channel or to the top level, give them a tag or remove it, and move them up or down. Nothing changes for anyone until you press Save, and then it all saves at once. Open it from a channel's ⋯ menu or the 📋 button above the channel list; its Sorting button opens the sorting options.
