@@ -2,7 +2,7 @@
 
 const path = require('path');
 const fs   = require('fs');
-const { isValidUploadPath, normalizeDisplayName, cleanHexColor, cleanProfileTheme } = require('./helpers');
+const { isValidUploadPath, normalizeDisplayName, cleanHexColor, cleanProfileTheme, isP256Key } = require('./helpers');
 const { generateConnectToken } = require('../auth');
 const { setEnvValue, clearEnvValue, isWritableKey } = require('../envStore');
 const { saveFcmToken } = require('../fcm');
@@ -14,6 +14,7 @@ const registerProfiles = require('./profiles');
 const registerPreferences = require('./preferences');
 const registerEncryptionKeys = require('./encryptionKeys');
 const { validateCallbackUrl } = require('../webhookCallback');
+const e2eStale = require('../e2eStale');
 
 const PUSH_SCOPES = ['all', 'mentions'];
 
@@ -73,7 +74,64 @@ module.exports = function register(socket, ctx) {
   registerPreferences(socket, ctx, (event, handler) => socket.on(event, event !== 'get-recovery-notice-state' ? handler : () => (
     socket.user.isGuest ? socket.emit('recovery-notice-state', { show: false }) : handler()
   )));
-  registerEncryptionKeys(socket, ctx);
+  // A device whose encryption key is out of date cannot open the signing key
+  // backup, and older apps answered that by minting a new signing key and
+  // forcing it in: one stale device replaced the account's signing key for
+  // every device, sometimes before it had even published its own key. So an
+  // existing signing key is only replaced, or its backup rewritten, from a
+  // connection that has published the account's current key, and not at all
+  // for a while after a device showed up with an old one (src/e2eStale.js),
+  // which also stops a first key being set up then. A client that names the
+  // encryption key it holds is judged by that.
+  const savedKey = (column) => {
+    const stored = db.prepare('SELECT public_key, signing_key FROM users WHERE id = ?').get(socket.user.id)?.[column];
+    try { return stored ? JSON.parse(stored) : null; } catch { return null; /* not JSON: nothing to compare against */ }
+  };
+  const sameKey = (a, b) => a.x === b.x && a.y === b.y;
+  const keyGuards = {
+    // SQLite saves within the handler's turn, so what is stored afterwards
+    // says whether the key was accepted.
+    'publish-public-key': (handler) => (data) => {
+      const jwk = data?.jwk;
+      if (!isP256Key(jwk)) return handler(data);
+      const before = savedKey('public_key');
+      const result = handler(data);
+      const now = savedKey('public_key');
+      if (now && sameKey(now, jwk)) {
+        // Only a new key (an explicit reset) clears the mark. Re-publishing the
+        // key a device just synced does not: older apps decided to replace the
+        // signing key while still holding the old one, and that can arrive after.
+        if (before && !sameKey(before, jwk)) e2eStale.clear(socket.user.id);
+        // This connection has shown it holds the account's current key, which
+        // every app does as soon as it connects.
+        socket.e2eKeyProven = true;
+      } else if (now && !data.force) {
+        e2eStale.mark(socket.user.id);
+      }
+      return result;
+    },
+    'publish-signing-key': (handler) => (data) => {
+      const jwk = data?.jwk;
+      if (!isP256Key(jwk)) return handler(data);
+      const existing = savedKey('signing_key');
+      const pinned = savedKey('public_key');
+      const claimed = data.ecdh && typeof data.ecdh === 'object' ? data.ecdh : null;
+      const changes = !existing || !sameKey(existing, jwk) || !!data.backup;
+      const stale = claimed
+        ? !!pinned && !sameKey(claimed, pinned)
+        : e2eStale.isStale(socket.user.id) || (!!existing && !socket.e2eKeyProven);
+      if (!stale || !changes) return handler(data);
+      console.warn(`[E2E] User ${socket.user.id} tried to replace signing key from a device that has not shown the current key, blocked`);
+      const rid = typeof data.rid === 'string' ? data.rid.slice(0, 64) : undefined;
+      socket.emit('signing-key-conflict', { existing, rid, stale: true });
+    },
+    // A backup sealed by a connection holding an outdated encryption key could
+    // never be opened by the account's other devices.
+    'store-signing-backup': (handler) => (data) => (e2eStale.isStale(socket.user.id) || !socket.e2eKeyProven
+      ? socket.emit('error-msg', 'Encryption key out of sync: sync it before changing the signing key')
+      : handler(data)),
+  };
+  registerEncryptionKeys(socket, ctx, (event, handler) => socket.on(event, keyGuards[event]?.(handler) ?? handler));
 
   // ── Avatar ──────────────────────────────────────────────
   socket.on('set-avatar', (data) => {
