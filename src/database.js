@@ -13,6 +13,7 @@ const messageLogStore = require('./messageLogStore');
 const { migrateImportedAuthors } = require('./importAuthors');
 const forumUnread = require('./forumUnread');
 const calendarEvents = require('./calendarEvents');
+const layoutVotes = require('./layoutVotes');
 const { migrateForumVotes } = require('./forumVotes');
 const { migrateTopicCohosts } = require('./topicCohosts');
 const { migrateForumBlog } = require('./forumBlog');
@@ -1931,6 +1932,7 @@ function initDatabase() {
   migrateImportedAuthors(db);
   forumUnread.ensureTable(db);
   calendarEvents.ensureTables(db);
+  layoutVotes.ensureTable(db);
   // Profile badges (#5632); needs forum_votes, made above.
   migrateBadges(db);
 

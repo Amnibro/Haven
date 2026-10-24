@@ -113,6 +113,7 @@ import MasterVolumeMethods from './modules/app-master-volume.js?v=4.29.71';
 import ServerMuteMethods from './modules/app-server-mute.js?v=4.24.26';
 import DmReceiptMethods from './modules/app-dm-receipts.js?v=4.34.7002';
 import DataControlMethods from './modules/app-data-controls.js?v=4.23.0-afff018db';
+import LayoutVoteMethods from './modules/app-layout-votes.js?v=1';
 import ForumUnreadMethods from './modules/app-forum-unread.js?v=4.21.3';
 import ThreadUnreadMethods from './modules/app-thread-unread.js?v=4.31.2';
 import ThreadDockMethods from './modules/app-thread-dock.js?v=4.25.7';
@@ -514,6 +515,7 @@ class HavenApp {
     this._setupServerMute();
     this._setupDmReceipts();
     this._setupDataControls();
+    this._setupLayoutVotes();
     this._setupForumUnread();
     this._setupThreadUnread();
     this._setupThreadScroll();
@@ -739,6 +741,7 @@ Object.assign(HavenApp.prototype,
   CallSettingsMethods,
   DmReceiptMethods,
   DataControlMethods,
+  LayoutVoteMethods,
   ForumUnreadMethods,
   ThreadUnreadMethods,
   ThreadDockMethods,
