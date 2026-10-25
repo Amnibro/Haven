@@ -9,6 +9,7 @@ const { saveFcmToken } = require('../fcm');
 const { claimPushDevice } = require('../pushDevices');
 const { nameRefusal } = require('../blockedNames');
 const profile = require('../db/userProfiles');
+const { savePreference } = require('../db/userPreferences');
 const { parseStatus, updateStatus } = require('./profileStatus');
 const registerProfiles = require('./profiles');
 const registerPreferences = require('./preferences');
@@ -71,9 +72,26 @@ module.exports = function register(socket, ctx) {
     isOthersLoginName(data) ? socket.emit('error-msg', 'That display name is already taken on this server') : handler(data)
   )));
   // A guest has no account to recover, so the recovery-codes notice stays off.
-  registerPreferences(socket, ctx, (event, handler) => socket.on(event, event !== 'get-recovery-notice-state' ? handler : () => (
-    socket.user.isGuest ? socket.emit('recovery-notice-state', { show: false }) : handler()
-  )));
+  // DMs above channels in the sidebar ('dms_first') is saved here, as 'on' or
+  // 'off'; every other preference goes to the shared handler.
+  const preferenceGuards = {
+    'get-recovery-notice-state': (handler) => () => (
+      socket.user.isGuest ? socket.emit('recovery-notice-state', { show: false }) : handler()
+    ),
+    'set-preference': (handler) => (data) => {
+      if (typeof data?.key !== 'string' || data.key.trim() !== 'dms_first') return handler(data);
+      const value = typeof data.value === 'string' ? data.value.trim() : '';
+      if (value !== 'on' && value !== 'off') return;
+      try {
+        savePreference(db, socket.user.id, 'dms_first', value);
+        socket.emit('preference-saved', { key: 'dms_first', value });
+      } catch (err) {
+        console.error('set-preference error:', err);
+        socket.emit('error-msg', 'Could not save that preference');
+      }
+    },
+  };
+  registerPreferences(socket, ctx, (event, handler) => socket.on(event, preferenceGuards[event]?.(handler) ?? handler));
   // A device whose encryption key is out of date cannot open the signing key
   // backup, and older apps answered that by minting a new signing key and
   // forcing it in: one stale device replaced the account's signing key for
