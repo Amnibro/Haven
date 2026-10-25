@@ -11,17 +11,20 @@ _setupDmReceipts() {
   for (const [id] of views()) { const el = document.getElementById(id); if (el) watch.observe(el, { childList: true, subtree: true }); }
   this.socket.on('dm-receipt', (r) => { if (!r?.code) return; const { readAt, ...rest } = this._dmReceipts.get(r.code) || {}; this._dmReceipts.set(r.code, { ...rest, ...r }); this._paintDmReceipts(); });
   this.socket.on('connect', () => { this._dmReceipts.clear(); changed(); });
-  this.socket.on('preferences', () => this._syncReceiptToggles());
+  this.socket.on('preferences', () => { this._applyDmsFirst(); this._syncReceiptToggles(); });
   this.socket.on('preference-saved', (d) => { if (d?.key === 'read_receipts') { this._dmReceipts.clear(); changed(); } });
-  const bind = (id, key) => document.getElementById(id)?.addEventListener('change', (e) => { if (!this._userPrefs) this._userPrefs = {}; this._userPrefs[key] = e.target.checked ? 'on' : 'off'; this.socket.emit('set-preference', { key, value: this._userPrefs[key] }); });
+  const bind = (id, key, after) => document.getElementById(id)?.addEventListener('change', (e) => { if (!this._userPrefs) this._userPrefs = {}; this._userPrefs[key] = e.target.checked ? 'on' : 'off'; this.socket.emit('set-preference', { key, value: this._userPrefs[key] }); after?.(); });
   bind('read-receipts-toggle', 'read_receipts');
   bind('channel-receipts-toggle', 'channel_read_receipts');
+  bind('dms-first-toggle', 'dms_first', () => this._applyDmsFirst());
+  this._applyDmsFirst();
   this._syncReceiptToggles();
 },
 _syncReceiptToggles() {
-  const a = document.getElementById('read-receipts-toggle'), b = document.getElementById('channel-receipts-toggle');
+  const a = document.getElementById('read-receipts-toggle'), b = document.getElementById('channel-receipts-toggle'), c = document.getElementById('dms-first-toggle');
   if (a) a.checked = this._userPrefs?.read_receipts === 'on';
   if (b) b.checked = this._userPrefs?.channel_read_receipts === 'on';
+  if (c) c.checked = this._userPrefs?.dms_first === 'on';
 },
 _receiptTime(iso) {
   const d = new Date(iso);
@@ -71,5 +74,12 @@ _showSeenBy(msgId, x, y) {
     const close = (ev) => { if (ev.type === 'keydown' ? ev.key === 'Escape' : !box.contains(ev.target)) { box.remove(); document.removeEventListener('mousedown', close, true); document.removeEventListener('keydown', close, true); } };
     setTimeout(() => { document.addEventListener('mousedown', close, true); document.addEventListener('keydown', close, true); }, 0);
   });
+},
+_applyDmsFirst() {
+  const split = document.getElementById('sidebar-split'), dm = document.getElementById('dm-pane'), ch = document.getElementById('channels-pane'), handle = document.getElementById('sidebar-split-handle');
+  if (!split || !dm || !ch || !handle) return;
+  const first = this._userPrefs?.dms_first === 'on';
+  split.classList.toggle('dms-first', first);
+  first ? (split.insertBefore(dm, ch), split.insertBefore(handle, ch)) : (split.insertBefore(ch, dm), split.insertBefore(handle, dm));
 },
 };

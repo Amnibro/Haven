@@ -61,4 +61,12 @@ async function readers(db, messageId, uid) {
     ORDER BY MIN(rm.read_at), LOWER(u.username) LIMIT ?`).all(dm ? 'read_receipts' : 'channel_read_receipts', m.channel_id, m.id, uid, READERS_MAX + 1);
   return { messageId: m.id, readers: rows.slice(0, READERS_MAX).map(r => ({ id: r.id, username: r.username, displayName: r.displayName, readAt: utc(r.readAt) })), more: rows.length > READERS_MAX };
 }
-module.exports = { enabled, channelOn, peerOf, markDelivered, status, logRead, readers, utc, READERS_MAX, MARKS_KEPT };
+function ensureTable(db) {
+  db.exec(`CREATE TABLE IF NOT EXISTS dm_delivered (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    channel_id INTEGER NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    last_id INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, channel_id)
+  )`);
+}
+module.exports = { ensureTable, enabled, channelOn, peerOf, markDelivered, status, logRead, readers, utc, READERS_MAX, MARKS_KEPT };
