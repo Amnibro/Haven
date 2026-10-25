@@ -1778,6 +1778,8 @@
     },
     "layout": {
       "title": "Layout",
+      "dms_first": "Direct messages above channels",
+      "dms_first_hint": "Show your direct messages first in the sidebar, with the server's channels below them. Saved on your account.",
       "categories": {
         "title": "Channel Categories",
         "server": "Server default",
