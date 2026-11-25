@@ -4,9 +4,9 @@
 //
 // For bot accounts:
 //   subscribe-message-changes -> { ok, textIncluded } or { error }
-//     textIncluded says whether Haven is logging messages right now, which
-//     is when bots get the text; it is checked again at every event, and
-//     each event says too.
+//     textIncluded says whether bots get the text right now: while Haven is
+//     logging messages, or while the admin lets bots see it; it is checked
+//     again at every event, and each event says too.
 //   unsubscribe-message-changes -> { ok }
 // Then mod-message-deleted and mod-message-edited arrive, and
 // message-changes-unsubscribed { reason } says the bot was dropped.

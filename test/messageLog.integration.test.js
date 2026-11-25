@@ -3,7 +3,8 @@
 /**
  * A bot account with "Stream audit log events" on hears of deleted and
  * edited messages in channels it can read: whose, who and when always, and
- * the text only while Haven logs messages. Moderators find the
+ * the text only while Haven logs messages or the admin turns on "Let bots
+ * see the text of deleted and edited messages". Moderators find the
  * same in the Message Logs.
  *
  *   node --test test/messageLog.integration.test.js
@@ -37,7 +38,7 @@ async function say(sock, code, content) {
   return (await seen).message.id;
 }
 
-test('a bot hears of deletes and edits, with the text only while they are logged', async () => {
+test('a bot hears of deletes and edits, with the text only while they are logged or the admin allows it', async () => {
   const admin = await asAdmin();
   const bob = await h.register('bobseven');
   const A = await h.connect(admin.token);
@@ -83,6 +84,19 @@ test('a bot hears of deletes and edits, with the text only while they are logged
   assert.strictEqual(deletes[0].by.id, bob.id);
   assert.strictEqual(deletes[0].channel.name, 'lobby');
   assert.deepStrictEqual(deletes[0].messages.map((m) => [m.id, m.author.id, 'content' in m]), [[first, bob.id, false]]);
+
+  // The admin's switch sends bots the text without logging; only the admin
+  // turns it on.
+  B.emit('update-server-setting', { key: 'bots_see_message_text', value: 'true' });
+  await wait(150);
+  assert.deepStrictEqual(await h.ask(R, 'subscribe-message-changes', {}), { ok: true, textIncluded: false });
+  const allowed = h.next(A, 'server-setting-changed', (d) => d && d.key === 'bots_see_message_text' && d.value === 'true');
+  A.emit('update-server-setting', { key: 'bots_see_message_text', value: 'true' });
+  await allowed;
+  assert.deepStrictEqual(await h.ask(R, 'subscribe-message-changes', {}), { ok: true, textIncluded: true });
+  const cleared = h.next(A, 'server-setting-changed', (d) => d && d.key === 'bots_see_message_text' && d.value === 'false');
+  A.emit('update-server-setting', { key: 'bots_see_message_text', value: 'false' });
+  await cleared;
 
   // Only the admin turns logging on, and with it the text.
   B.emit('update-server-setting', { key: 'message_log_days', value: '7' });
