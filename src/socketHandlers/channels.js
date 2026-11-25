@@ -2,13 +2,32 @@
 
 const { isInt, CHANNEL_NAME_RE, NEW_DMS_PER_HOUR } = require('./helpers');
 const { removeChannelMember } = require('../channelMemberRemoval');
+const subservers = require('../subservers');
 const userBlocks = require('../userBlocks');
 const { reachableChannel, closedChannel } = require('./channelAccess');
 const channelTypes = require('../channelTypes');
 const registerChannelStructure = require('./channelStructure');
 const registerChannelSettings = require('./channelSettings');
+const structure = require('../db/channelStructure');
+const { runSync } = require('../db/transactionSteps');
 const directMessages = require('../db/directMessages');
-const { roomForSettings, updateRoomSettings } = require('../db/channelSettings');
+const { roomForSettings, updateRoomSettings, normalizeCategory, roomTopic } = require('../db/channelSettings');
+
+// What a channel can show in place of its message log, as
+// [create-channel flag, Channel Functions name, column]. A channel shows one
+// of them at most: asking for several when creating keeps the first in this
+// list, and turning one on in Channel Functions turns the others off.
+const CHANNEL_VIEWS = [
+  ['isOverview', 'overview', 'is_overview'],
+  ['isCalendar', 'calendar', 'is_calendar'],
+  ['isBracket', 'bracket', 'is_bracket'],
+  ['isDocs', 'docs', 'is_docs'],
+  ['isForum', 'forum', 'is_forum'],
+];
+
+// channelStructure.js has its own handlers for these. The ones registered here
+// replace them, since they also handle channel views and sub-servers.
+const SUBSERVER_EVENTS = new Set(['create-channel', 'create-sub-channel', 'reparent-channel']);
 
 // Failed join-by-code attempts per user, so channel codes (32-bit) and custom
 // invite slugs cannot be enumerated at the general event rate.
@@ -103,11 +122,135 @@ module.exports = function register(socket, ctx) {
     }
   });
 
-  registerChannelStructure(socket, ctx);
+  registerChannelStructure(socket, ctx, (event, handler) => {
+    if (!SUBSERVER_EVENTS.has(event)) socket.on(event, handler);
+  });
   registerChannelSettings(socket, {
     ...ctx,
     // text() answers what to do about a refusal; enforceAutomod tells them.
     postingChecks: () => ({ text: (_tx, _permissions, text, opts) => (enforceAutomod(text, opts) ? () => { /* already told */ } : null) }),
+  });
+
+  // ── Create channel (permission-based) ─────────────────
+  socket.on('create-channel', (data) => {
+    if (!data || typeof data !== 'object') return;
+    if (!userHasPermission(socket.user.id, 'create_channel')) {
+      return socket.emit('error-msg', 'You don\'t have permission to create channels');
+    }
+
+    const name = typeof data.name === 'string' ? data.name.trim() : '';
+    if (!name || name.length === 0) {
+      return socket.emit('error-msg', 'Channel name required');
+    }
+    if (name.length > 50) {
+      return socket.emit('error-msg', 'Channel name too long (max 50)');
+    }
+    if (!CHANNEL_NAME_RE.test(name)) {
+      return socket.emit('error-msg', 'Channel name contains invalid characters');
+    }
+
+    const isPrivate = data.isPrivate ? 1 : 0;
+    // Putting everyone in the channel is inviting them all, so it takes what
+    // inviting people takes (the switch only shows for them).
+    const addAll = !!data.addAllMembers && !isPrivate && (socket.user.isAdmin
+      || userHasPermission(socket.user.id, 'invite_users') || userHasPermission(socket.user.id, 'manage_server'));
+
+    let expiresAt = null;
+    if (data.temporary && data.duration) {
+      const hours = Math.max(1, Math.min(720, parseInt(data.duration, 10)));
+      if (!isNaN(hours)) {
+        expiresAt = new Date(Date.now() + hours * 3600000).toISOString();
+      }
+    }
+
+    const view = (CHANNEL_VIEWS.find(([flag]) => data[flag]) || [])[2];
+    const isOverview = view === 'is_overview' ? 1 : 0;
+    const isCalendar = view === 'is_calendar' ? 1 : 0;
+    const isBracket = view === 'is_bracket' ? 1 : 0;
+    const isDocs = view === 'is_docs' ? 1 : 0;
+    const isForum = view === 'is_forum' ? 1 : 0;
+    // A channel made while a sub-server is open goes in it and takes its
+    // required roles.
+    const sub = data.subserverId == null ? null : subservers.get(db, data.subserverId);
+    const subGate = sub && ctx.parseRoleGate(sub.role_gate) ? sub.role_gate : null;
+    if (data.subserverId != null && (!sub || (subGate && !socket.user.isAdmin && !ctx.roleGateAllows(socket.user.id, { id: 0, role_gate: subGate })))) {
+      return socket.emit('error-msg', 'Sub-server not found');
+    }
+    if (subGate && isPrivate && !socket.user.isAdmin) {
+      return socket.emit('error-msg', 'Only the admin can put required roles on a private channel');
+    }
+
+    try {
+      const { id, code } = runSync(structure.insertChannel(db, {
+        name, created_by: socket.user.id, is_private: isPrivate, expires_at: expiresAt, is_forum: isForum, is_calendar: isCalendar,
+        is_overview: isOverview, is_bracket: isBracket, is_docs: isDocs, subserver_id: sub ? sub.id : null,
+      }, generateUniqueSharedCode));
+
+      // Channel templates send the rest of the setup along with the name, so
+      // an "Announcements" channel comes out read-only and in announcement
+      // mode in one go instead of three trips through Channel Functions.
+      const extras = {};
+      const topic = roomTopic(data.topic);
+      if (topic && !enforceAutomod(topic, { surface: 'channel', channelId: id })) extras.topic = topic;
+      if (data.readOnly) extras.read_only = 1;
+      if (data.announcement) extras.notification_type = 'announcement';
+      if (isInt(data.slowMode) && data.slowMode > 0) extras.slow_mode_interval = Math.min(3600, data.slowMode);
+      if (data.mediaEnabled === false) extras.media_enabled = 0;
+      if (data.voiceEnabled === false) extras.voice_enabled = 0;
+      if (Object.keys(extras).length) updateRoomSettings(db, id, extras);
+      runSync(structure.addCreatorAndMembers(db, id, socket.user.id, addAll));
+      runSync(structure.assignCreatorRole(db, socket.user.id, id));
+      if (subGate) ctx.applyRoleGate({ id, code }, subGate);
+
+      const channel = {
+        id,
+        name,
+        code,
+        display_code: code,
+        created_by: socket.user.id,
+        topic: '',
+        is_dm: 0,
+        is_private: isPrivate,
+        expires_at: expiresAt,
+        // The creator's sidebar renders from this stub until the enriched
+        // list lands, so a forum has to say so here or it shows up as #.
+        is_forum: isForum,
+        is_calendar: isCalendar,
+        is_overview: isOverview,
+        is_bracket: isBracket,
+        is_docs: isDocs,
+        subserver_id: sub ? sub.id : null,
+        role_gate: subGate
+      };
+
+      socket.join(`channel:${code}`);
+      socket.emit('channel-created', channel);
+
+      // channel-created carries a hand-built stub, not an enriched row, so the
+      // per-channel permission answers (canManageSettings / canManageSubs) are
+      // missing from it. Follow up with the real list (sub-channel creation
+      // already does); otherwise the creator's own context menu hides the
+      // options they just earned until something else refreshes it. (#5467)
+      broadcastChannelLists();
+
+      _audit({ actor: socket.user, action: 'channel_create',
+        target_type: 'channel', target_id: id, target_name: name,
+        details: { code, isPrivate: !!isPrivate, expiresAt } });
+
+      // If we mass-added every user, push the new channel to all currently
+      // connected sockets so it appears for them without a refresh. (#5271)
+      if (addAll) {
+        for (const [, s] of io.sockets.sockets) {
+          if (!s.user || s.user.isBot || s.user.id === socket.user.id) continue;
+          if (subGate && !s.user.isAdmin && !ctx.roleGateAllows(s.user.id, { id, role_gate: subGate })) continue;
+          s.join(`channel:${code}`);
+          s.emit('channel-created', channel);
+        }
+      }
+    } catch (err) {
+      console.error('Create channel error:', err);
+      socket.emit('error-msg', 'Failed to create channel');
+    }
   });
 
   // ── Create temporary voice channel (#163) ───────────────
@@ -554,6 +697,86 @@ module.exports = function register(socket, ctx) {
     emitOnlineUsers(code);
   });
 
+  // ── Sub-channels ─────────────────────────────────────────
+  socket.on('create-sub-channel', (data) => {
+    if (!data || typeof data !== 'object') return;
+    const parentCode = typeof data.parentCode === 'string' ? data.parentCode.trim() : '';
+    if (!parentCode || !/^[a-f0-9]{8}$/i.test(parentCode)) return;
+
+    const parentChannel = roomForSettings(db, parentCode);
+    if (!parentChannel) return socket.emit('error-msg', 'Parent channel not found');
+    if (!socket.user.isAdmin && !reachableChannel(ctx, socket.user, parentChannel.id)) return socket.emit('error-msg', 'Parent channel not found');
+
+    // (#5467) Adding a sub-channel to an existing channel is that channel's
+    // business, so it takes manage_sub_channels on the parent and nothing
+    // else. create_channel used to pass here too, which meant anyone allowed
+    // to start their own channel could also add rooms inside channels they
+    // had nothing to do with.
+    if (!socket.user.isAdmin && !userHasPermission(socket.user.id, 'manage_sub_channels', parentChannel.id)) {
+      return socket.emit('error-msg', 'You don\'t have permission to create sub-channels');
+    }
+
+    const name = typeof data.name === 'string' ? data.name.trim() : '';
+    if (!name || name.length === 0 || name.length > 50) {
+      return socket.emit('error-msg', 'Sub-channel name must be 1-50 characters');
+    }
+    if (!CHANNEL_NAME_RE.test(name)) {
+      return socket.emit('error-msg', 'Channel name contains invalid characters');
+    }
+
+    if (parentChannel.parent_channel_id) {
+      return socket.emit('error-msg', 'Cannot create sub-channels inside sub-channels');
+    }
+
+    const isPrivate = data.isPrivate ? 1 : 0;
+
+    let expiresAt = null;
+    if (data.temporary && data.duration) {
+      const hours = Math.max(1, Math.min(720, parseInt(data.duration, 10)));
+      if (!isNaN(hours)) {
+        expiresAt = new Date(Date.now() + hours * 3600000).toISOString();
+      }
+    }
+
+    // The Organize tag, set here so it needs no second step. Same rules as
+    // set-channel-category, which the creator is allowed to use on it too.
+    const category = normalizeCategory(db, data.category);
+    // A sub-channel sits in its parent's sub-server and takes its required roles.
+    const subGate = subservers.gateFor(db, parentChannel.id)?.role_gate || null;
+    if (subGate && isPrivate && !socket.user.isAdmin) {
+      return socket.emit('error-msg', 'Only the admin can put required roles on a private channel');
+    }
+
+    try {
+      const position = runSync(structure.nextPosition(db, parentChannel.id));
+      const { id, code } = runSync(structure.insertChannel(db, {
+        name, created_by: socket.user.id, parent_channel_id: parentChannel.id, position, is_private: isPrivate, expires_at: expiresAt,
+        category, subserver_id: parentChannel.subserver_id ?? null,
+      }, generateUniqueSharedCode));
+      runSync(structure.inheritMembers(db, parentChannel.id, id, socket.user.id, isPrivate));
+
+      // (#5461) Give a non-admin sub-channel creator the configured creator
+      // role too, scoped to the new sub-channel (top-level create already does).
+      runSync(structure.assignCreatorRole(db, socket.user.id, id));
+      _audit({ actor: socket.user, action: 'channel_create',
+        target_type: 'channel', target_id: id, target_name: name,
+        details: { parent: parentChannel.name, isPrivate: !!isPrivate, temporary: !!expiresAt } });
+
+      // (#5328) Inherit role-channel-access from the parent channel so that
+      // roles configured to grant/revoke access on the parent automatically
+      // apply to newly-created sub-channels. Without this, server owners had
+      // to re-add every role to every new sub-channel manually. Admins can
+      // still customize per-sub-channel access afterwards via the role UI.
+      runSync(structure.inheritRoleAccess(db, parentChannel.id, id));
+      if (subGate) ctx.applyRoleGate({ id, code }, subGate);
+
+      broadcastChannelLists();
+    } catch (err) {
+      console.error('Create sub-channel error:', err);
+      socket.emit('error-msg', 'Failed to create sub-channel');
+    }
+  });
+
   // ── Channel feature toggles ─────────────────────────────
   socket.on('toggle-channel-permission', (data) => {
     if (!data || typeof data !== 'object') return;
@@ -561,14 +784,14 @@ module.exports = function register(socket, ctx) {
     if (!code || !/^[a-f0-9]{8}$/i.test(code)) return;
 
     const permission = typeof data.permission === 'string' ? data.permission.trim() : '';
-    const validPerms = ['streams', 'music', 'media', 'voice', 'text', 'read_only', 'soundboard', 'forum', 'calendar', 'private', 'nsfw', 'reactions', 'forum_blog', 'forum_blog_pics_only'];
+    const validPerms = ['streams', 'music', 'media', 'voice', 'text', 'read_only', 'soundboard', 'forum', 'calendar', 'overview', 'bracket', 'docs', 'private', 'nsfw', 'reactions', 'forum_blog', 'forum_blog_pics_only'];
     if (!validPerms.includes(permission)) return socket.emit('error-msg', 'Invalid permission');
 
     const channel = roomForSettings(db, code);
     if (!channel) return socket.emit('error-msg', 'Channel not found');
     if (!_canManageSettingsOf(channel.id)) return socket.emit('error-msg', 'You don\'t have permission to toggle channel permissions');
 
-    const colMap = { streams: 'streams_enabled', music: 'music_enabled', media: 'media_enabled', voice: 'voice_enabled', text: 'text_enabled', read_only: 'read_only', soundboard: 'soundboard_enabled', forum: 'is_forum', calendar: 'is_calendar', private: 'is_private', nsfw: 'is_nsfw', reactions: 'reactions_enabled', forum_blog: 'forum_blog', forum_blog_pics_only: 'forum_blog_pics_only' };
+    const colMap = { streams: 'streams_enabled', music: 'music_enabled', media: 'media_enabled', voice: 'voice_enabled', text: 'text_enabled', read_only: 'read_only', soundboard: 'soundboard_enabled', forum: 'is_forum', calendar: 'is_calendar', overview: 'is_overview', bracket: 'is_bracket', docs: 'is_docs', private: 'is_private', nsfw: 'is_nsfw', reactions: 'reactions_enabled', forum_blog: 'forum_blog', forum_blog_pics_only: 'forum_blog_pics_only' };
     const colName = colMap[permission];
     const current = channel[colName];
     const newVal = current ? 0 : 1;
@@ -579,10 +802,10 @@ module.exports = function register(socket, ctx) {
 
     try {
       updateRoomSettings(db, channel.id, { [colName]: newVal });
-      // A channel is a forum or a calendar, not both: turning one on turns
-      // the other off.
-      if (newVal === 1 && (permission === 'forum' || permission === 'calendar')) {
-        db.prepare(`UPDATE channels SET ${permission === 'forum' ? 'is_calendar' : 'is_forum'} = 0 WHERE id = ?`).run(channel.id);
+      // A channel shows one view at most (CHANNEL_VIEWS).
+      if (newVal === 1 && CHANNEL_VIEWS.some(([, name]) => name === permission)) {
+        const others = CHANNEL_VIEWS.filter(([, name]) => name !== permission).map(([, , col]) => `${col} = 0`).join(', ');
+        db.prepare(`UPDATE channels SET ${others} WHERE id = ?`).run(channel.id);
       }
       // Changing a function by hand takes the channel out of its type
       // (src/channelTypes.js), so the type's icon stops showing for it.
@@ -777,6 +1000,8 @@ module.exports = function register(socket, ctx) {
     if (!socket.user.isAdmin && closedChannel(db, channel.id)) {
       return cb({ error: 'Only the admin can change who can open a private channel' });
     }
+    const fromSub = subservers.gateFor(db, channel.id);
+    if (fromSub) return cb({ error: `This channel takes its required roles from the ${fromSub.name} sub-server` });
     const gate = ctx.parseRoleGate({ mode: data.mode, roles: Array.isArray(data.roles) ? data.roles.slice(0, 50) : [] });
     if (gate) {
       const ph = gate.roles.map(() => '?').join(',');
@@ -785,36 +1010,105 @@ module.exports = function register(socket, ctx) {
     }
     const stored = gate && gate.roles.length ? JSON.stringify(gate) : null;
     try {
-      db.prepare('UPDATE channels SET role_gate = ? WHERE id = ?').run(stored, channel.id);
+      ctx.applyRoleGate(channel, stored);
     } catch (err) {
       console.error('Set role gate error:', err);
       return cb({ error: 'Failed to save the role gate' });
     }
-    // Holding the required roles is membership (#5649): everyone who passes
-    // the gate is put in the channel, and rows the gate added come out for
-    // anyone who no longer passes. Removing the gate keeps whoever it let in.
-    if (!stored) {
-      db.prepare('UPDATE channel_members SET via_role_gate = 0 WHERE channel_id = ?').run(channel.id);
-    }
-    let changes = [];
-    try { changes = ctx.syncRoleGateMemberships({ channelId: channel.id }); } catch (err) { console.error('role gate membership sync failed:', err.message); }
-    const joined = new Set(changes.filter(c => c.joined).map(c => c.userId));
-    // Anyone who no longer qualifies leaves the room now; broadcastChannelLists
-    // rebuilds every list, so their sidebar entry goes with it.
-    const fresh = db.prepare('SELECT id, role_gate FROM channels WHERE id = ?').get(channel.id);
-    for (const [, s] of io.sockets.sockets) {
-      if (!s.user || s.user.isAdmin) continue;
-      if (joined.has(s.user.id)) s.join(`channel:${channel.code}`);
-      else if (stored && !ctx.roleGateAllows(s.user.id, fresh)) ctx.liveAccess?.cutOff(s.user.id, [channel.code], 'This channel needs a role you do not hold');
-    }
-    broadcastChannelLists();
-    // The member list follows the requirement too (#5703).
-    emitOnlineUsers(channel.code);
-    io.to(`channel:${code}`).emit('channel-role-gate-updated', { code, roleGate: stored ? JSON.parse(stored) : null });
     cb({ success: true, roleGate: stored ? JSON.parse(stored) : null });
     _audit({ actor: socket.user, action: 'channel_role_gate',
       target_type: 'channel', target_id: channel.id, target_name: code,
       details: { roleGate: stored ? JSON.parse(stored) : null } });
+  });
+
+  // (#5492) Authority over ONE END of a move. Nesting a channel under a parent
+  // adds a child to that parent's structure, so it needs authority over that
+  // specific parent: admin, or a channel-scoped manage_sub_channels grant.
+  // Unlike when reordering, the server-wide create_channel permission is
+  // deliberately NOT enough; otherwise anyone who can create a channel could
+  // make a top-level channel and move it under a parent they don't moderate,
+  // sidestepping manage_sub_channels entirely.
+  //
+  // A null parent means top level, which is nobody's to manage, so it imposes
+  // no requirement of its own. That keeps the rule symmetric: taking a channel
+  // out of a parent and putting one back in both cost the same permission on
+  // the same parent. Treating null as admin-only instead would let a
+  // sub-channel manager promote a channel out and then be unable to put it
+  // back. Touching top level at all is already gated on create_channel above.
+  const _canManageSubsScoped = (parentId) =>
+    !parentId ||
+    socket.user.isAdmin ||
+    userHasPermission(socket.user.id, 'manage_sub_channels', parentId);
+
+  // ── Channel reparenting ─────────────────────────────────
+  socket.on('reparent-channel', (data) => {
+    if (!data || typeof data !== 'object') return;
+    const code = typeof data.code === 'string' ? data.code.trim() : '';
+    if (!code || !/^[a-f0-9]{8}$/i.test(code)) return;
+    const newParentCode = data.newParentCode;
+    const channel = db.prepare('SELECT * FROM channels WHERE code = ? AND is_dm = 0').get(code);
+    if (!channel) return socket.emit('error-msg', 'Channel not found');
+    // (#5424) Promoting a sub to top-level, or demoting a top-level channel,
+    // changes server structure -> create_channel. Re-nesting an existing
+    // sub-channel under a parent is sub-channel management.
+    const _promoting = (newParentCode === null || newParentCode === undefined);
+    if (_promoting || !channel.parent_channel_id) {
+      if (!socket.user.isAdmin && !userHasPermission(socket.user.id, 'create_channel')) return socket.emit('error-msg', 'You don\'t have permission to move channels');
+    }
+    try {
+      if (newParentCode === null || newParentCode === undefined) {
+        if (!channel.parent_channel_id) return socket.emit('error-msg', 'Channel is already top-level');
+        if (!_canManageSubsScoped(channel.parent_channel_id)) {
+          return socket.emit('error-msg', 'You don\'t have permission to promote this channel');
+        }
+        const maxPos = db.prepare('SELECT MAX(position) as mp FROM channels WHERE parent_channel_id IS NULL AND is_dm = 0').get();
+        const position = (maxPos && maxPos.mp != null) ? maxPos.mp + 1 : 0;
+        db.prepare('UPDATE channels SET parent_channel_id = NULL, position = ?, category = NULL WHERE id = ?').run(position, channel.id);
+        broadcastChannelLists();
+        socket.emit('error-msg', `"${channel.name}" promoted to top-level channel`);
+      } else {
+        const parentCode = typeof newParentCode === 'string' ? newParentCode.trim() : '';
+        if (!parentCode || !/^[a-f0-9]{8}$/i.test(parentCode)) return;
+        const newParent = db.prepare('SELECT * FROM channels WHERE code = ? AND is_dm = 0').get(parentCode);
+        if (!newParent) return socket.emit('error-msg', 'Target parent not found');
+        if (newParent.parent_channel_id) return socket.emit('error-msg', 'Cannot nest channels more than one level deep');
+        if (channel.id === newParent.id) return socket.emit('error-msg', 'Cannot move a channel under itself');
+        const subCount = db.prepare('SELECT COUNT(*) as cnt FROM channels WHERE parent_channel_id = ?').get(channel.id);
+        if (subCount && subCount.cnt > 0) return socket.emit('error-msg', 'Cannot make a channel with sub-channels into a sub-channel. Move or remove its sub-channels first.');
+        if (channel.parent_channel_id === newParent.id) return socket.emit('error-msg', 'Channel is already under that parent');
+        // (#5492) Both ends, because a move takes a child away from one parent
+        // and gives it to another, and each of those is that parent's business.
+        // Authority is channel-scoped only: server-wide create_channel does not
+        // let you nest under a parent you don't manage, which was the bypass.
+        // A top-level source is null and passes freely (see _canManageSubsScoped),
+        // so pulling an existing channel into a parent you manage still works.
+        if (!_canManageSubsScoped(newParent.id) || !_canManageSubsScoped(channel.parent_channel_id)) {
+          return socket.emit('error-msg', 'You don\'t have permission to move channels');
+        }
+        // A top-level channel moved under a parent becomes one that parent's
+        // sub-channel managers can delete, while deleting a top-level channel
+        // is otherwise delete_channel's business (admin-only by default). So
+        // pulling one in takes delete_channel on that channel.
+        if (!channel.parent_channel_id && !socket.user.isAdmin && !userHasPermission(socket.user.id, 'delete_channel', channel.id)) {
+          return socket.emit('error-msg', "You don't have permission to move a top-level channel under another");
+        }
+        // It joins its new parent's sub-server, and takes that sub-server's
+        // required roles if it has some.
+        const subGate = (newParent.subserver_id ?? null) !== (channel.subserver_id ?? null) ? subservers.gateFor(db, newParent.id)?.role_gate || null : null;
+        if (subGate && channel.is_private && !socket.user.isAdmin) {
+          return socket.emit('error-msg', 'Only the admin can put required roles on a private channel');
+        }
+        const maxPos = db.prepare('SELECT MAX(position) as mp FROM channels WHERE parent_channel_id = ?').get(newParent.id);
+        const position = (maxPos && maxPos.mp != null) ? maxPos.mp + 1 : 0;
+        db.prepare('UPDATE channels SET parent_channel_id = ?, position = ?, category = NULL, subserver_id = ? WHERE id = ?').run(newParent.id, position, newParent.subserver_id ?? null, channel.id);
+        if (subGate) ctx.applyRoleGate(channel, subGate);
+        broadcastChannelLists();
+        socket.emit('error-msg', `"${channel.name}" moved under "${newParent.name}"`);
+      }
+    } catch (err) {
+      console.error('Reparent channel error:', err);
+      socket.emit('error-msg', 'Failed to move channel');
+    }
   });
 
   // ── Channel code settings ───────────────────────────────
