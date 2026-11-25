@@ -447,6 +447,7 @@ _initAutomodPanel() {
     setKey('message_log_days', String(n));
   });
   on('member-list-needs-permission', 'change', (e) => setKey('member_list_needs_permission', e.target.checked ? 'true' : 'false'));
+  on('bots-see-message-text', 'change', (e) => setKey('bots_see_message_text', e.target.checked ? 'true' : 'false'));
   on('media-proxy-enabled', 'change', (e) => {
     setKey('media_proxy_enabled', e.target.checked ? 'true' : 'false');
     // Re-read the token so images start (or stop) routing through the proxy
@@ -594,6 +595,7 @@ _applyAutomodSettings() {
   bool('fcm-enabled', 'fcm_enabled', 'true');
   bool('fcm-hide-content', 'fcm_hide_content', 'true');
   bool('member-list-needs-permission', 'member_list_needs_permission', 'false');
+  bool('bots-see-message-text', 'bots_see_message_text', 'false');
 
   num('message-log-days', 'message_log_days', '0');
   num('automod-min-account-hours', 'automod_link_min_account_hours', '0');
