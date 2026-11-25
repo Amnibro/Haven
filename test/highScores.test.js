@@ -68,7 +68,7 @@ test('a round is refused when it is not this one, not theirs, or faster than rea
 
 test('only games the server can score keep a leaderboard', () => {
   assert.ok(isKnownGame('flappy'));
-  for (const g of ['tanks', '__proto__', 'constructor', ['flappy'], null, 5]) assert.equal(isKnownGame(g), false);
+  for (const g of ['tanks', 'arcade-pool', 'arcade-minigolf', '__proto__', 'constructor', ['flappy'], null, 5]) assert.equal(isKnownGame(g), false);
   assert.equal(issueRound(7, 'tanks'), null);
 });
 
