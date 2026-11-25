@@ -2225,7 +2225,7 @@ socket.on('mod-message-edited', (e) => {
 ```
 
 - `author` and `by` are `{ id, username, displayName }` for a person and `{ webhook }` for a webhook; `by` is null when Haven deleted it, as for a self-destructing message. `how` says in what way: `self`, `moderator`, `bulk`, `purge` (a member deleting all their messages), `scrub` (a moderator removing someone's messages), `account` (deleted with their own account), `account_removed`, `webhook` or `self_destruct`. A delete lists every message that went, the thread replies under a deleted message included. Times are UTC.
-- The text (`content`, or `before` and `after`) is only there while Haven logs messages, under **Settings → Audit Log → Logging**. Message content is not revealed unless the server is logging it. `textIncluded` says which it is.
+- The text (`content`, or `before` and `after`) is only there while Haven logs messages, under **Settings → Audit Log → Logging**, or while the admin turns on **Settings → Bots & data → Let bots see the text of deleted and edited messages**, which starts off. Message content is not revealed otherwise. `textIncluded` says which it is.
 - DMs and groups never reach a bot. Auto-cleanup and a channel clearing itself on its timer are not sent; the audit log records those.
 - The bot gets them only while it is connected; moderators find the same messages in Message Logs for as long as the server logs them.
 - `unsubscribe-message-changes` stops it, and a bot whose switch went off or that lost View Audit Log gets `message-changes-unsubscribed`.
