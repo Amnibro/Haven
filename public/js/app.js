@@ -42,6 +42,7 @@ import EmojiStickerMethods from './modules/app-emoji-stickers.js?v=4.33.7910';
 import EmojiSearchMethods from './modules/app-emoji-search.js?v=4.31.7313';
 import BotMethods from './modules/app-bots.js?v=4.32.7';
 import ContextMethods  from './modules/app-context.js?v=4.32.7600';
+import BirchMethods from './modules/app-birch.js?v=4.31.2';
 import ChannelMethods  from './modules/app-channels.js?v=4.34.7002';
 import ChannelContextMethods from './modules/app-channel-context.js?v=4.33.7901';
 import ChannelTypeMethods from './modules/app-channel-types.js?v=4.27.42';
@@ -114,7 +115,6 @@ import ServerMuteMethods from './modules/app-server-mute.js?v=4.24.26';
 import DmReceiptMethods from './modules/app-dm-receipts.js?v=4.34.7002';
 import DataControlMethods from './modules/app-data-controls.js?v=4.23.0-afff018db';
 import LayoutVoteMethods from './modules/app-layout-votes.js?v=1';
-import DmReceiptMethods from './modules/app-dm-receipts.js?v=1';
 import ForumUnreadMethods from './modules/app-forum-unread.js?v=4.21.3';
 import ThreadUnreadMethods from './modules/app-thread-unread.js?v=4.31.2';
 import ThreadDockMethods from './modules/app-thread-dock.js?v=4.25.7';
@@ -677,6 +677,7 @@ Object.assign(HavenApp.prototype,
   EmojiSearchMethods,
   BotMethods,
   ContextMethods,
+  BirchMethods,
   ChannelMethods,
   ChannelContextMethods,
   ChannelOrganizeMethods,
@@ -744,7 +745,6 @@ Object.assign(HavenApp.prototype,
   DmReceiptMethods,
   DataControlMethods,
   LayoutVoteMethods,
-  DmReceiptMethods,
   ForumUnreadMethods,
   ThreadUnreadMethods,
   ThreadDockMethods,
