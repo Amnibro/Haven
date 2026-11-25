@@ -6,7 +6,6 @@ const { clearChannelRuntimeState } = require('../channelRotation');
 const { ipBanRefusal } = require('../ipBanGuard');
 const { deletableSql } = require('../protectedMessages');
 const { scrubUserMessages } = require('../scrubMessages');
-const { revokeSessions, forgetSession } = require('../auth');
 const { dropChannelRoles } = require('../channelMemberRemoval');
 const registerModerationReview = require('./moderationReview');
 
@@ -341,7 +340,7 @@ module.exports = function register(socket, ctx) {
     const r = sessionsTarget(data);
     if (r.error) return cb({ error: r.error });
     const open = ctx.listUserSessions(r.target.id, null).length;
-    revokeSessions(r.target.id);
+    require('../auth').revokeSessions(r.target.id);
     for (const [, s] of io.sockets.sockets) if (s.user && s.user.id === r.target.id) { s.emit('force-logout', { reason: 'sessions_revoked' }); s.disconnect(true); }
     _audit({ actor: socket.user, action: 'user_sessions_revoke', target_type: 'user', target_id: r.target.id, target_name: r.target.name, details: { sessions: open } });
     cb({ ok: true, closed: open });
@@ -391,7 +390,7 @@ module.exports = function register(socket, ctx) {
       return refuse('Failed to ban user');
     }
 
-    forgetSession(data.userId); // web requests stop with it, at once
+    require('../auth').forgetSession(data.userId); // web requests stop with it, at once
     for (const [, s] of io.sockets.sockets) {
       if (s.user && s.user.id === data.userId) {
         s.emit('banned', { reason });
