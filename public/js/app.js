@@ -40,6 +40,7 @@ import EmojiStickerMethods from './modules/app-emoji-stickers.js?v=4.32.7313';
 import EmojiSearchMethods from './modules/app-emoji-search.js?v=4.31.7313';
 import BotMethods from './modules/app-bots.js?v=4.32.7';
 import ContextMethods  from './modules/app-context.js?v=4.32.7600';
+import BirchMethods from './modules/app-birch.js?v=4.31.2';
 import ChannelMethods  from './modules/app-channels.js?v=4.32.7005';
 import ChannelContextMethods from './modules/app-channel-context.js?v=4.31.795';
 import ChannelTypeMethods from './modules/app-channel-types.js?v=4.27.42';
@@ -662,6 +663,7 @@ Object.assign(HavenApp.prototype,
   EmojiSearchMethods,
   BotMethods,
   ContextMethods,
+  BirchMethods,
   ChannelMethods,
   ChannelContextMethods,
   ChannelOrganizeMethods,
