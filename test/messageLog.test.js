@@ -1,10 +1,10 @@
 'use strict';
 
 // Deleted and edited messages for bot accounts (src/messageLog.js): who,
-// whose and when always; the text only while Haven logs messages;
-// only channels the bot can read; never DMs or groups; only to a bot with
-// "Stream audit log events" on, and one that loses it or the permission is
-// dropped.
+// whose and when always; the text only while Haven logs messages or the
+// admin allows it; only channels the bot can read; never DMs or groups; only
+// to a bot with "Stream audit log events" on, and one that loses it or the
+// permission is dropped.
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
@@ -43,7 +43,8 @@ function setup() {
   };
   const remove = (ids) => { for (const id of ids) db.prepare('DELETE FROM messages WHERE id = ? OR thread_id = ?').run(id, id); };
   const logging = (days) => db.prepare('INSERT OR REPLACE INTO server_settings VALUES (?, ?)').run(store.KEY, String(days));
-  return { db, log, perms, lost, post, remove, logging };
+  const textOn = (on) => db.prepare("INSERT OR REPLACE INTO server_settings VALUES ('bots_see_message_text', ?)").run(on ? 'true' : 'false');
+  return { db, log, perms, lost, post, remove, logging, textOn };
 }
 
 function fakeBot(id = 7) {
@@ -53,8 +54,8 @@ function fakeBot(id = 7) {
 const events = (bot, name) => bot.got.filter(([ev]) => ev === name).map(([, d]) => d);
 const MOD = { id: 9, username: 'mod', displayName: 'mod' };
 
-test('a delete says whose, who and when, and the text only while messages are logged', () => {
-  const { log, post, remove, logging } = setup();
+test('a delete says whose, who and when, and the text only while messages are logged or the admin allows it', () => {
+  const { log, post, remove, logging, textOn } = setup();
   const bot = fakeBot();
   log.subscribe(bot);
 
@@ -80,6 +81,17 @@ test('a delete says whose, who and when, and the text only while messages are lo
   const on = events(bot, 'mod-message-deleted')[1];
   assert.equal(on.textIncluded, true);
   assert.equal(on.messages[0].content, 'second');
+
+  // The admin's switch sends the text too, with logging off.
+  logging(0);
+  textOn(true);
+  const c = post(1, 'third');
+  snap = log.capture(1, [c]);
+  remove([c]);
+  log.deleted(snap, MOD, 'moderator');
+  const allowed = events(bot, 'mod-message-deleted')[2];
+  assert.equal(allowed.textIncluded, true);
+  assert.equal(allowed.messages[0].content, 'third');
 });
 
 test('an edit carries the text before and after only while messages are logged', () => {
