@@ -5,8 +5,9 @@
 // accounts that follow them. A bot with View Audit Log and "Stream audit
 // log events" on subscribes and hears of every delete and edit in a channel
 // it can read: which message, whose, who did it and when. The text comes too
-// only while Haven is logging messages: what was deleted, and the text
-// before and after an edit. DMs and groups never.
+// only while Haven is logging messages, or while the admin allows it
+// (bots_see_message_text, Settings, Bots & data, off to start): what was
+// deleted, and the text before and after an edit. DMs and groups never.
 //
 // A handler takes a snapshot of what it is about to delete or edit
 // (capture, captureEdit), makes the change, and only then hands the
@@ -87,9 +88,10 @@ function createMessageLog({ db, userHasPermission, roleGateAllows, onLost }) {
       for (const socket of [...subscribers]) if (socket.user?.id === userId) drop(socket, reason);
     },
 
-    // Whether the text of deletes and edits goes to bots: only while Haven
-    // keeps it.
-    textAllowed: () => store.logDays(db) > 0,
+    // Whether the text of deletes and edits goes to bots: while Haven keeps
+    // it, or while the admin lets bots see it (bots_see_message_text).
+    textAllowed: () => store.logDays(db) > 0
+      || db.prepare("SELECT value FROM server_settings WHERE key = 'bots_see_message_text'").get()?.value === 'true',
 
     // Before deleting: the messages by id, in any server channel (or only
     // channelId's), and the thread replies under them.

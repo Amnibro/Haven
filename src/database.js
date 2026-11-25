@@ -511,6 +511,9 @@ function initDatabase() {
   // Deleted and edited messages kept for moderators, in days; 0 is off
   // (src/messageLogStore.js).
   insertSetting.run('message_log_days', '0');
+  // Bots that follow deleted and edited messages get the text while Haven
+  // keeps it, or once the admin allows it here (src/messageLog.js).
+  insertSetting.run('bots_see_message_text', 'false');
   insertSetting.run('fcm_hide_content', 'true');
   if (!db.prepare("SELECT 1 FROM server_settings WHERE key = 'fcm_hide_default_applied'").get()) {
     db.prepare("UPDATE server_settings SET value = 'true' WHERE key = 'fcm_hide_content'").run();
@@ -1746,8 +1749,14 @@ function initDatabase() {
     if (Date.now() - started > 2000) console.log(`[db] Built the message order index in ${Math.round((Date.now() - started) / 1000)}s (one time)`);
   }
   // One member's messages: counting them (src/messageStats.js) and removing
-  // or unlinking them when an account goes read this instead of every row.
-  db.exec("CREATE INDEX IF NOT EXISTS idx_messages_user ON messages(user_id) WHERE user_id IS NOT NULL");
+  // or unlinking them when an account goes read idx_messages_user (above)
+  // instead of every row. Earlier builds made it as a user_id-only partial
+  // index under the same name, which kept the (user_id, id) one from being
+  // created; swap it once.
+  if (/WHERE/i.test(db.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_messages_user'").get()?.sql || '')) {
+    db.exec('DROP INDEX idx_messages_user');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_messages_user ON messages(user_id, id)');
+  }
   // ── Migration: forum topics carry a title and tags ──────
   for (const col of [
     { name: 'title', sql: "ALTER TABLE messages ADD COLUMN title TEXT DEFAULT NULL" },
