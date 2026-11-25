@@ -183,7 +183,8 @@ module.exports = function register(socket, ctx) {
       'message_log_days', // days deleted and edited messages are kept for moderators (src/messageLogStore.js)
       'audit_events_channel', // channel code every audit log entry is posted to (src/auditEvents.js)
       'member_list_needs_permission', // View Channel Members also hides the sidebar, @ list and new DMs (#5931)
-      'unicode_emoji_auto_update' // monthly refresh of the built-in emoji set from unicode.org, opt-in
+      'unicode_emoji_auto_update', // monthly refresh of the built-in emoji set from unicode.org, opt-in
+      'birch_cross_server_presence' // Birch cross-server presence, off by default
     ];
     if (!allowedKeys.includes(key)) return;
 
