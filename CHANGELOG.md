@@ -22,6 +22,7 @@ automatically, download your data, and block people.
 - The session list names the Haven apps for Android and iOS, with the phone's model.
 
 ### Fixed
+- Search `from:` only listed a short set of recent or currently visible users, so typing could not find other members. The picker now puts recent message authors first, then the rest of the member list, and type-ahead filters that full list (prefix first, then contains).
 - Group DMs: a device signed in with an outdated encryption key (an old install, or a key reset made elsewhere) could replace your group signing key for every device, so your messages from your other devices showed as "could not be verified" or "keys changed" to everyone. The server now refuses a signing key or signing backup from a connection whose encryption key it has just turned down, and the web app refuses to sign, rotate or replace the key until the device has synced. Only an explicit key reset, or Reset group signing key when asked, makes a new one.
 - Group DMs: an attachment could carry the wrong key number if the group key changed while it was being encrypted.
 
