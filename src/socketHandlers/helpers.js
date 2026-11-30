@@ -273,7 +273,7 @@ function filterIdleOnline(entries, thresholdMs, nowMs) {
 function replyAuthorUsername(row) {
   if (!row) return '[Deleted User]';
   if (row.is_webhook) return `[BOT] ${row.webhook_username || 'Bot'}`;
-  if (row.imported_from) return row.webhook_username || 'Unknown';
+  if (row.imported_from || (row.user_id == null && row.webhook_username)) return row.webhook_username || 'Unknown';
   if (row.persona_username) return row.persona_username;
   return row.username || '[Deleted User]';
 }
