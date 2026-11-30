@@ -654,7 +654,7 @@ module.exports = function register(socket, ctx) {
       obj.pinned = pinnedSet ? pinnedSet.has(m.id) : false;
       obj.is_archived = !!m.is_archived;
       if (m.silent) obj.silent = true; else delete obj.silent;
-      if (m.type === 'missed_call') obj.system = true;
+      if (m.type === 'missed_call' || (m.user_id == null && m.webhook_username && !m.is_webhook && !m.imported_from)) obj.system = true;
       if (highlightMap.has(m.id)) obj.highlight = highlightMap.get(m.id);
       if (quoteMap.has(m.id)) obj.quoteOf = quoteMap.get(m.id);
       if (botPartsMap.has(m.id)) Object.assign(obj, botPartsMap.get(m.id));
@@ -903,7 +903,7 @@ module.exports = function register(socket, ctx) {
       total = db.prepare(`SELECT count(*) AS n FROM ${fromSql} WHERE ${whereSql}`).get(...params).n;
       results = db.prepare(`
         SELECT m.id, m.content, m.created_at,
-               COALESCE(u.display_name, u.username, '[Deleted User]') AS username, u.id AS user_id,
+               COALESCE(u.display_name, u.username, m.webhook_username, '[Deleted User]') AS username, u.id AS user_id,
                c.name AS channel_name, c.code AS channel_code
         FROM ${fromSql}
         WHERE ${whereSql}
