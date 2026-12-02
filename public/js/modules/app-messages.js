@@ -1017,7 +1017,10 @@ _appendMessage(message, forceScroll = false) {
   } else {
     container.appendChild(msgEl);
   }
-  document.dispatchEvent(new CustomEvent('haven:message-in-view', { detail: { el: msgEl, own: !!(message && this.user && message.user_id === this.user.id), message } }));
+  if (Array.isArray(this._lastRenderedMessages) && message && message.id && !this._lastRenderedMessages.some(m => m && m.id === message.id)) {
+    forumFeed ? this._lastRenderedMessages.unshift(message) : this._lastRenderedMessages.push(message);
+    if (this._lastRenderedMessages.length > 100) this._lastRenderedMessages.splice(forumFeed ? 100 : 0, this._lastRenderedMessages.length - 100);
+  }
 
   // ── DOM trimming: drop the least recent messages when the list grows too large ──
   // This prevents unbounded memory growth that causes OOM crashes. The least
@@ -1049,6 +1052,7 @@ _appendMessage(message, forceScroll = false) {
   } else if (wasAtBottom) {
     this._scrollToBottom(true);
   }
+  try { document.dispatchEvent(new CustomEvent('haven:message-in-view', { detail: { el: msgEl, own: !!(message && this.user && message.user_id === this.user.id), message } })); } catch {}
   // Scroll after images/gifs load, but only if still coupled to bottom.
   // Use the debounced variant so multiple images loading at different speeds
   // collapse into one scroll call rather than each firing an instant snap.
