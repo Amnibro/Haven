@@ -99,9 +99,9 @@ html[data-xm-frost] .channel-header{box-shadow:0 6px 18px rgba(0,0,0,.45),inset 
 html[data-xm-frost] .message-input-area{box-shadow:0 -6px 18px rgba(0,0,0,.4),inset 0 2px 14px rgba(206,238,255,calc(var(--xm-frost,0) * .28))!important}
 @keyframes xm-frost-glint{0%{opacity:.28}100%{opacity:.82}}
 #fx-xmas-burst-canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
-.message.xm-msg-sent{animation:xm-msg-sent .95s ease-out}
+.message.xm-msg-sent,.message-compact.xm-msg-sent{animation:xm-msg-sent .95s ease-out}
 @keyframes xm-msg-sent{0%{background:linear-gradient(90deg,rgba(255,214,122,.24),rgba(255,176,84,.08) 55%,transparent);box-shadow:inset 3px 0 0 #ffd27a,0 0 18px rgba(255,204,102,.18)}100%{background:transparent;box-shadow:inset 3px 0 0 transparent,0 0 0 transparent}}
-.message.xm-msg-recv{animation:xm-msg-recv 1s ease-out}
+.message.xm-msg-recv,.message-compact.xm-msg-recv{animation:xm-msg-recv 1s ease-out}
 @keyframes xm-msg-recv{0%{background:linear-gradient(90deg,rgba(196,232,255,.22),rgba(164,214,255,.07) 58%,transparent);box-shadow:inset 3px 0 0 #ccebff,0 0 16px rgba(180,224,255,.16)}100%{background:transparent;box-shadow:inset 3px 0 0 transparent,0 0 0 transparent}}
-@media (prefers-reduced-motion:reduce){.main::before,.main::after,.message-area::before,.message-area::after,.sidebar::after,.right-sidebar::after,.channel-header::after,#fx-xmas-frost::after,.message.xm-msg-sent,.message.xm-msg-recv{animation:none!important}#fx-xmas-frost{transition:none!important}.main::after{opacity:.5}}
-html.reduce-motion #fx-xmas-frost,html.reduce-motion #fx-xmas-burst-canvas{display:none!important}html.reduce-motion .message.xm-msg-sent,html.reduce-motion .message.xm-msg-recv{animation:none!important}
+@media (prefers-reduced-motion:reduce){.main::before,.main::after,.message-area::before,.message-area::after,.sidebar::after,.right-sidebar::after,.channel-header::after,#fx-xmas-frost::after,.message.xm-msg-sent,.message-compact.xm-msg-sent,.message.xm-msg-recv,.message-compact.xm-msg-recv{animation:none!important}#fx-xmas-frost{transition:none!important}.main::after{opacity:.5}}
+html.reduce-motion #fx-xmas-frost,html.reduce-motion #fx-xmas-burst-canvas{display:none!important}html.reduce-motion .message.xm-msg-sent,html.reduce-motion .message-compact.xm-msg-sent,html.reduce-motion .message.xm-msg-recv,html.reduce-motion .message-compact.xm-msg-recv{animation:none!important}
