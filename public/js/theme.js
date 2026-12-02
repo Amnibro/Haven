@@ -667,7 +667,8 @@ const THEME_DEFAULT_FX = {
   matrix: ['matrix','matrixbars'], fallout: ['fallout'], ffx: ['ffx'],
   ice: ['ice'], nord: ['nord'], darksouls: ['darksouls'], eldenring: ['eldenring'],
   bloodborne: ['bloodborne'], cyberpunk: ['cyberpunk'], lotr: ['lotr'], abyss: ['abyss'],
-  scripture: ['scripture'], chapel: ['chapel'], gospel: ['gospel']
+  scripture: ['scripture'], chapel: ['chapel'], gospel: ['gospel'],
+  'file:christmas.theme.css': ['christmas']
 };
 
 let _activeFx = new Set();
@@ -675,6 +676,7 @@ let _matrixCtx = null, _matrixRAF = null, _matrixDrops = [];
 let _emberCtx = null, _emberRAF = null, _embers = [];
 let _graceCtx = null, _graceRAF = null, _graceEmbers = [];
 let _snowCtx = null, _snowRAF = null, _snowflakes = [];
+let _xmasFx = null;
 let _scrambleTimer = null, _scrambleOriginal = 'HAVEN';
 let _scrambleFreq = 50;  // 5-100 slider value; lower = less frequent, higher = more
 let _scrambleTargets = [];  // tracked { el, original } for multi-element scramble
@@ -713,6 +715,7 @@ const FX_CANVAS = {
   darksouls: { start: _startEmbers, stop: _stopEmbers },
   eldenring: { start: _startGraceEmbers, stop: _stopGraceEmbers },
   nord: { start: _startNordSnow, stop: _stopNordSnow },
+  christmas: { start: _startChristmasFx, stop: _stopChristmasFx },
   cyberpunk: { start: _startTextScramble, stop: _stopTextScramble }
 };
 
@@ -1544,6 +1547,167 @@ function _stopNordSnow() {
   _snowCtx = null;
   _snowflakes = [];
 }
+function _startChristmasFx() {
+  _stopChristmasFx();
+  if (typeof document === 'undefined' || !document.body) return;
+  const root = document.documentElement, container = _ensureFxLayers();
+  const frostEl = document.createElement('div');
+  frostEl.id = 'fx-xmas-frost';
+  frostEl.className = 'fx-layer';
+  frostEl.style.opacity = '0';
+  frostEl.style.transform = 'scale(1.04)';
+  root.style.setProperty('--xm-frost', '0');
+  container.appendChild(frostEl);
+  const canvas = document.createElement('canvas');
+  canvas.id = 'fx-xmas-burst-canvas';
+  canvas.className = 'fx-canvas';
+  container.appendChild(canvas);
+  const ctx = canvas.getContext ? canvas.getContext('2d') : null;
+  const resize = () => {
+    canvas.width = container.clientWidth || window.innerWidth || 0;
+    canvas.height = container.clientHeight || window.innerHeight || 0;
+  };
+  _fxWatchSize(canvas, resize);
+  resize();
+  const IDLE_DELAY = 15000, IDLE_RAMP = 60000, particles = [];
+  let blurAt = document.hidden || (document.hasFocus && !document.hasFocus()) ? Date.now() : 0;
+  let frost = 0, tickTimer = null, thawTimer = null, raf = null, lastBurst = 0;
+  const setFrost = (v, instant) => {
+    frost = v;
+    if (instant) { frostEl.style.transition = 'none'; }
+    root.style.setProperty('--xm-frost', v.toFixed(3));
+    root.toggleAttribute('data-xm-frost', v > 0.01);
+    frostEl.style.opacity = (v * 0.96).toFixed(3);
+    frostEl.style.transform = `scale(${(1.04 - v * 0.04).toFixed(4)})`;
+    if (instant) { void frostEl.offsetWidth; frostEl.style.transition = ''; }
+  };
+  const drawFlake = (c, r) => {
+    c.beginPath();
+    for (let k = 0; k < 3; k++) {
+      const a = k * Math.PI / 3, dx = Math.cos(a) * r, dy = Math.sin(a) * r;
+      c.moveTo(-dx, -dy); c.lineTo(dx, dy);
+    }
+    c.stroke();
+  };
+  const drawStar = (c, r) => {
+    c.beginPath();
+    c.moveTo(0, -r); c.lineTo(r * 0.28, -r * 0.28); c.lineTo(r, 0); c.lineTo(r * 0.28, r * 0.28);
+    c.lineTo(0, r); c.lineTo(-r * 0.28, r * 0.28); c.lineTo(-r, 0); c.lineTo(-r * 0.28, -r * 0.28);
+    c.closePath(); c.fill();
+  };
+  const draw = (now) => {
+    if (!ctx || !particles.length) { raf = null; ctx && ctx.clearRect(0, 0, canvas.width, canvas.height); return; }
+    raf = requestAnimationFrame(draw);
+    if (document.hidden) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i], age = (now - p.t0) / p.life;
+      if (age >= 1) { particles.splice(i, 1); continue; }
+      p.x += p.vx; p.y += p.vy; p.vy += p.g; p.rot += p.vrot;
+      const a = p.alpha * (age < 0.2 ? age / 0.2 : 1 - (age - 0.2) / 0.8);
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.globalAlpha = Math.max(0, a);
+      if (p.kind === 0) {
+        ctx.strokeStyle = p.color; ctx.lineWidth = 1.25; ctx.lineCap = 'round';
+        drawFlake(ctx, p.r);
+      } else {
+        ctx.fillStyle = p.color;
+        drawStar(ctx, p.r * (0.75 + 0.35 * Math.sin(age * Math.PI * 3)));
+      }
+      ctx.restore();
+    }
+    if (!particles.length) { cancelAnimationFrame(raf); raf = null; ctx.clearRect(0, 0, canvas.width, canvas.height); }
+  };
+  const kick = () => { if (ctx && !raf && particles.length) raf = requestAnimationFrame(draw); };
+  const pushP = (p) => { if (particles.length >= 48) particles.shift(); particles.push(p); };
+  const spawnThaw = (strength) => {
+    if (!ctx || !canvas.width) return;
+    const n = Math.max(5, Math.round(12 * strength)), t0 = performance.now();
+    for (let i = 0; i < n; i++) {
+      const side = i % 4, w = canvas.width, h = canvas.height;
+      const x = side === 0 ? 18 + Math.random() * 140 : side === 1 ? w - 18 - Math.random() * 140 : Math.random() * w;
+      const y = side === 2 ? 18 + Math.random() * 90 : side === 3 ? h - 24 - Math.random() * 90 : Math.random() * h;
+      pushP({ x, y, vx: (Math.random() - 0.5) * 0.55, vy: 0.3 + Math.random() * 0.75, g: 0.008, rot: Math.random() * 6.28, vrot: (Math.random() - 0.5) * 0.04, r: 3 + Math.random() * 3.5, alpha: 0.72, life: 820 + Math.random() * 420, t0, kind: i % 2, color: i % 3 ? '#e8f6ff' : '#ffe4a3' });
+    }
+    kick();
+  };
+  const syncFrost = () => {
+    if (!blurAt || document.hidden || _motionReduced()) return;
+    const v = Math.min(1, Math.max(0, (Date.now() - blurAt - IDLE_DELAY) / IDLE_RAMP));
+    if (Math.abs(v - frost) >= 0.008 || (v === 1 && frost < 1)) setFrost(v, false);
+  };
+  const onBlur = () => {
+    if (!blurAt) blurAt = Date.now();
+    if (!tickTimer) tickTimer = setInterval(syncFrost, 1000);
+  };
+  const onFocus = () => {
+    if (!blurAt && frost <= 0) return;
+    const acc = Math.max(frost, blurAt ? Math.min(1, Math.max(0, (Date.now() - blurAt - IDLE_DELAY) / IDLE_RAMP)) : 0);
+    blurAt = 0;
+    if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
+    if (thawTimer) { clearTimeout(thawTimer); thawTimer = null; }
+    if (acc > 0.04 && !_motionReduced()) {
+      if (frost < acc) setFrost(acc, true);
+      root.classList.add('xm-thaw');
+      spawnThaw(acc);
+      requestAnimationFrame(() => setFrost(0, false));
+      thawTimer = setTimeout(() => { root.classList.remove('xm-thaw'); root.removeAttribute('data-xm-frost'); thawTimer = null; }, 1450);
+    } else {
+      root.classList.remove('xm-thaw');
+      setFrost(0, false);
+    }
+  };
+  const onVis = () => { document.hidden ? onBlur() : (document.hasFocus && document.hasFocus() ? onFocus() : syncFrost()); };
+  const onMsg = (e) => {
+    const d = e && e.detail;
+    if (!d || !d.el || !d.el.isConnected || document.hidden || _motionReduced()) return;
+    const own = !!d.own, cls = own ? 'xm-msg-sent' : 'xm-msg-recv';
+    d.el.classList.remove('xm-msg-sent', 'xm-msg-recv');
+    void d.el.offsetWidth;
+    d.el.classList.add(cls);
+    setTimeout(() => d.el && d.el.classList.remove(cls), 1020);
+    const now = performance.now();
+    if (!ctx || !canvas.width || now - lastBurst < 160) return;
+    lastBurst = now;
+    const cr = container.getBoundingClientRect(), mr = d.el.getBoundingClientRect();
+    const y = Math.max(30, Math.min(canvas.height - 30, mr.top + mr.height * 0.5 - cr.top));
+    const x0 = Math.max(24, mr.left - cr.left + 16), span = Math.max(80, Math.min(mr.width - 32, canvas.width - x0 - 24, 440));
+    const count = own ? 9 : 8;
+    const colors = own ? ['#ffd873', '#fff2c2', '#ffad66', '#ffffff'] : ['#edf7ff', '#bde2ff', '#ffffff', '#d8efff'];
+    for (let i = 0; i < count; i++) {
+      const kind = own ? (i % 3 === 0 ? 0 : 1) : (i % 3 === 0 ? 1 : 0);
+      pushP({ x: x0 + Math.random() * span, y: y + (Math.random() - 0.5) * Math.min(28, mr.height || 24), vx: (Math.random() - (own ? 0.5 : 0.42)) * 0.95, vy: own ? -0.35 - Math.random() * 0.75 : 0.15 + Math.random() * 0.65, g: own ? -0.004 : 0.008, rot: Math.random() * 6.28, vrot: (Math.random() - 0.5) * 0.055, r: kind === 0 ? 3.2 + Math.random() * 2.8 : 2.6 + Math.random() * 2.8, alpha: 0.82, life: (own ? 640 : 720) + Math.random() * 260, t0: now, kind, color: colors[i % colors.length] });
+    }
+    kick();
+  };
+  if (blurAt) tickTimer = setInterval(syncFrost, 1000);
+  window.addEventListener('blur', onBlur);
+  window.addEventListener('focus', onFocus);
+  window.addEventListener('resize', resize);
+  document.addEventListener('visibilitychange', onVis);
+  document.addEventListener('pointerdown', onFocus, { passive: true });
+  document.addEventListener('keydown', onFocus, { passive: true });
+  document.addEventListener('haven:message-in-view', onMsg);
+  _xmasFx = () => {
+    if (tickTimer) clearInterval(tickTimer);
+    if (thawTimer) clearTimeout(thawTimer);
+    if (raf) cancelAnimationFrame(raf);
+    window.removeEventListener('blur', onBlur);
+    window.removeEventListener('focus', onFocus);
+    window.removeEventListener('resize', resize);
+    document.removeEventListener('visibilitychange', onVis);
+    document.removeEventListener('pointerdown', onFocus);
+    document.removeEventListener('keydown', onFocus);
+    document.removeEventListener('haven:message-in-view', onMsg);
+    root.style.removeProperty('--xm-frost');
+    root.removeAttribute('data-xm-frost');
+    root.classList.remove('xm-thaw');
+    frostEl.remove();
+    canvas.remove();
+  };
+}
+function _stopChristmasFx() {
+  if (_xmasFx) { _xmasFx(); _xmasFx = null; }
+}
 
 // ── Effect mode helpers ─────────────────────────────────
 function _getStoredEffectMode() {
@@ -2192,6 +2356,7 @@ function applyPublishedThemeBase(file, persist = true, meta = null) {
   document.querySelectorAll('.theme-btn').forEach(b => {
     b.classList.toggle('active', b.dataset.theme === `file:${file}`);
   });
+  applyEffects(_getStoredEffectMode(), `file:${file}`);
   dispatchHavenThemeChange(`file:${file}`, compatibility);
   return linkEl;
 }
