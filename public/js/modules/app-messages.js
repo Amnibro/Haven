@@ -1017,6 +1017,7 @@ _appendMessage(message, forceScroll = false) {
   } else {
     container.appendChild(msgEl);
   }
+  document.dispatchEvent(new CustomEvent('haven:message-in-view', { detail: { el: msgEl, own: !!(message && this.user && message.user_id === this.user.id), message } }));
 
   // ── DOM trimming: drop the least recent messages when the list grows too large ──
   // This prevents unbounded memory growth that causes OOM crashes. The least
