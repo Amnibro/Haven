@@ -163,6 +163,7 @@ module.exports = function register(socket, ctx) {
   socket.on('voice-join', (data) => {
     if (!data || typeof data !== 'object') return;
     socket.relayCapable = data.relay === 1;
+    socket.voiceE2ee = !!data.voiceE2ee;
     const code = typeof data.code === 'string' ? data.code.trim() : '';
     if (!code || !/^[a-f0-9]{8}$/i.test(code)) return;
 
@@ -850,6 +851,7 @@ module.exports = function register(socket, ctx) {
               isMuted: false,
               isDeafened: false,
               relayCapable: !!socket.relayCapable,
+              voiceE2ee: data.voiceE2ee !== undefined ? !!data.voiceE2ee : !!socket.voiceE2ee,
             });
             voiceLastActivity.set(socket.user.id, Date.now());
             console.log(`[VoiceDiag] PROACTIVE HEAL added ${socket.user.username} (id=${socket.user.id}) to voiceUsers[${code}]. Broadcasting to peers + sending voice-existing-users.`);
@@ -953,6 +955,7 @@ module.exports = function register(socket, ctx) {
       return;
     }
     socket.relayCapable = data.relay === 1;
+    if (data.voiceE2ee !== undefined) socket.voiceE2ee = !!data.voiceE2ee;
     const code = typeof data.code === 'string' ? data.code.trim() : '';
     if (!code || !/^[a-f0-9]{8}$/i.test(code)) {
       console.warn(`[VoiceDiag] voice-rejoin REJECTED: invalid code "${code}"`);
@@ -1011,6 +1014,7 @@ module.exports = function register(socket, ctx) {
       const existing = voiceUsers.get(code)?.get(socket.user.id);
       if (existing) {
         existing.socketId = socket.id;
+        if (data.voiceE2ee !== undefined) existing.voiceE2ee = !!data.voiceE2ee;
         socket.join(`voice:${code}`);
         voiceLastActivity.set(socket.user.id, Date.now());
         console.log(`[VoiceDiag] voice-rejoin FAST PATH: rebound ${socket.user.username} on ${code} to socket ${socket.id} (no peer churn)`);
@@ -1055,6 +1059,7 @@ module.exports = function register(socket, ctx) {
       socket.join(`voice:${code}`);
       voiceLastActivity.set(socket.user.id, Date.now());
       _already.username = socket.user.displayName;
+      if (data.voiceE2ee !== undefined) _already.voiceE2ee = !!data.voiceE2ee;
       console.log(`[VoiceDiag] voice-rejoin NO-OP (already bound on same socket) for ${socket.user.username} on ${code}`);
       const existingUsers = Array.from(voiceUsers.get(code).values())
         .filter(u => u.id !== socket.user.id);
@@ -1093,10 +1098,12 @@ module.exports = function register(socket, ctx) {
     // reported in #5347.
     let preservedMute = false;
     let preservedDeafen = false;
+    let preservedE2ee = !!socket.voiceE2ee;
     const existingEntry = voiceUsers.get(code).get(socket.user.id);
     if (existingEntry) {
       preservedMute = !!existingEntry.isMuted;
       preservedDeafen = !!existingEntry.isDeafened;
+      preservedE2ee = !!existingEntry.voiceE2ee;
       if (existingEntry.socketId !== socket.id) {
         const oldSocket = io.sockets.sockets.get(existingEntry.socketId);
         if (oldSocket) {
@@ -1129,6 +1136,7 @@ module.exports = function register(socket, ctx) {
       isMuted: preservedMute,
       isDeafened: preservedDeafen,
       relayCapable: !!socket.relayCapable,
+      voiceE2ee: data.voiceE2ee !== undefined ? !!data.voiceE2ee : preservedE2ee,
     });
 
     voiceLastActivity.set(socket.user.id, Date.now());
