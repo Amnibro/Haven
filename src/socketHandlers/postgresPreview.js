@@ -17,6 +17,8 @@ const { registerGroupDms } = require('./groupDms');
 const registerProfiles = require('./profiles');
 const registerPreferences = require('./preferences');
 const registerEncryptionKeys = require('./encryptionKeys');
+const { pqKeyReads } = require('./groupE2E');
+const pqKeys = require('../pqKeys');
 const { opensProfile } = require('../memberView');
 const { runAsync } = require('../db/transactionSteps');
 const { registerRoleViews } = require('./roleViews');
@@ -394,7 +396,7 @@ function setupPostgresPreview(io, db, { isIpBanned = () => false } = {}) {
     registerGroupDms(socket, on, { io, db, state: groupState, broadcastChannelLists, logAudit });
     registerProfiles(socket, profiles, on);
     registerPreferences(socket, { db }, on);
-    registerEncryptionKeys(socket, { io, db }, on);
+    registerKeys(socket, on, db, io);
     registerRoleViews(socket, on, db, permissions);
     registerChannelSettings(socket, channelSettings, on);
     registerChannelFunctions(socket, channelSettings, on);
@@ -456,6 +458,40 @@ function registerBootstrapReads(socket, on) {
   on('get-connections', async () => socket.emit('connections', {
     connections: [], available: { steam: false, spotify: false, lastfm: false },
   }));
+}
+
+// The shared key handlers, with the post-quantum keys in every lookup.
+function registerKeys(socket, on, db, io) {
+  const pqReads = pqKeyReads(socket, db);
+  registerEncryptionKeys(socket, { io, db }, (event, handler) => on(event, pqReads[event] ?? handler));
+  on('publish-pq-keys', async data => {
+    const pqPublicKey = data?.pqPublicKey;
+    const pqSigningKey = data?.pqSigningKey;
+    const rid = typeof data?.rid === 'string' ? data.rid.slice(0, 64) : undefined;
+    if (!pqKeys.isValidKemEk(pqPublicKey) || !pqKeys.isValidDsaPk(pqSigningKey)) throw new Error('Invalid post-quantum key format');
+    const pqEncryptedKey = data.pqEncryptedKey === undefined ? null : data.pqEncryptedKey;
+    const pqKeySalt = data.pqKeySalt === undefined ? null : data.pqKeySalt;
+    if ((pqEncryptedKey !== null || pqKeySalt !== null) && (typeof pqEncryptedKey !== 'string' || !pqEncryptedKey || pqEncryptedKey.length > 4096 || typeof pqKeySalt !== 'string' || !pqKeySalt || pqKeySalt.length > 128)) throw new Error('Invalid post-quantum key backup');
+    const result = await db.withTransaction(async tx => {
+      const row = await tx.prepare('SELECT pq_public_key, pq_signing_key FROM users WHERE id = ? FOR UPDATE').get(socket.user.id);
+      if (!row) throw new Error('User not found');
+      const changed = (row.pq_public_key && row.pq_public_key !== pqPublicKey) || (row.pq_signing_key && row.pq_signing_key !== pqSigningKey);
+      if (changed && data.force !== true) return { conflict: { pqPublicKey: row.pq_public_key, pqSigningKey: row.pq_signing_key } };
+      await tx.prepare(`UPDATE users SET pq_public_key = ?, pq_signing_key = ?${pqEncryptedKey ? ', pq_encrypted_key = ?, pq_key_salt = ?' : ''} WHERE id = ?`)
+        .run(pqPublicKey, pqSigningKey, ...(pqEncryptedKey ? [pqEncryptedKey, pqKeySalt] : []), socket.user.id);
+      const fp = pqKeys.keyFingerprint(pqSigningKey, pqKeys.DSA_PK_BYTES);
+      await tx.prepare('INSERT INTO user_pq_signing_keys (user_id, fp, key_b64) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').run(socket.user.id, fp, pqSigningKey);
+      return { changed: changed || !row.pq_public_key };
+    });
+    if (result.conflict) return socket.emit('pq-keys-conflict', { existing: result.conflict, rid });
+    socket.emit('pq-keys-published', { rid });
+    if (result.changed) for (const other of io.sockets.sockets.values()) if (other !== socket && other.user?.id === socket.user.id) other.emit('e2e-key-sync');
+  });
+  on('store-pq-backup', async data => {
+    if (typeof data?.pqEncryptedKey !== 'string' || !data.pqEncryptedKey || data.pqEncryptedKey.length > 4096 || typeof data?.pqKeySalt !== 'string' || !data.pqKeySalt || data.pqKeySalt.length > 128) throw new Error('Invalid post-quantum key backup');
+    await db.prepare('UPDATE users SET pq_encrypted_key = ?, pq_key_salt = ? WHERE id = ?').run(data.pqEncryptedKey, data.pqKeySalt, socket.user.id);
+    socket.emit('pq-backup-stored');
+  });
 }
 
 module.exports = { setupPostgresPreview };

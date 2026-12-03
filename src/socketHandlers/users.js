@@ -14,8 +14,10 @@ const { parseStatus, updateStatus } = require('./profileStatus');
 const registerProfiles = require('./profiles');
 const registerPreferences = require('./preferences');
 const registerEncryptionKeys = require('./encryptionKeys');
+const { pqKeyReads } = require('./groupE2E');
 const { validateCallbackUrl } = require('../webhookCallback');
 const e2eStale = require('../e2eStale');
+const pqKeys = require('../pqKeys');
 
 const PUSH_SCOPES = ['all', 'mentions'];
 
@@ -106,6 +108,15 @@ module.exports = function register(socket, ctx) {
     try { return stored ? JSON.parse(stored) : null; } catch { return null; /* not JSON: nothing to compare against */ }
   };
   const sameKey = (a, b) => a.x === b.x && a.y === b.y;
+  // Everyone in a DM with this member gets their encryption key together with
+  // the post-quantum keys, which the shared handler's notice leaves out.
+  const sendKeysToPartners = () => {
+    const row = db.prepare('SELECT pq_public_key, pq_signing_key FROM users WHERE id = ?').get(socket.user.id);
+    if (!row?.pq_public_key) return;
+    const partners = new Set(profile.dmPartners(db, socket.user.id).map(partner => partner.user_id));
+    const keys = { userId: socket.user.id, jwk: savedKey('public_key'), pqPublicKey: row.pq_public_key, pqSigningKey: row.pq_signing_key };
+    for (const s of io.sockets.sockets.values()) if (partners.has(s.user?.id)) s.emit('public-key-result', keys);
+  };
   const keyGuards = {
     // SQLite saves within the handler's turn, so what is stored afterwards
     // says whether the key was accepted.
@@ -119,7 +130,10 @@ module.exports = function register(socket, ctx) {
         // Only a new key (an explicit reset) clears the mark. Re-publishing the
         // key a device just synced does not: older apps decided to replace the
         // signing key while still holding the old one, and that can arrive after.
-        if (before && !sameKey(before, jwk)) e2eStale.clear(socket.user.id);
+        if (before && !sameKey(before, jwk)) {
+          e2eStale.clear(socket.user.id);
+          sendKeysToPartners();
+        }
         // This connection has shown it holds the account's current key, which
         // every app does as soon as it connects.
         socket.e2eKeyProven = true;
@@ -149,7 +163,9 @@ module.exports = function register(socket, ctx) {
       ? socket.emit('error-msg', 'Encryption key out of sync: sync it before changing the signing key')
       : handler(data)),
   };
-  registerEncryptionKeys(socket, ctx, (event, handler) => socket.on(event, keyGuards[event]?.(handler) ?? handler));
+  // Key lookups answer with the post-quantum keys as well.
+  const pqReads = pqKeyReads(socket, db);
+  registerEncryptionKeys(socket, ctx, (event, handler) => socket.on(event, pqReads[event] ?? keyGuards[event]?.(handler) ?? handler));
 
   // ── Avatar ──────────────────────────────────────────────
   socket.on('set-avatar', (data) => {
@@ -364,6 +380,72 @@ module.exports = function register(socket, ctx) {
         .run(socket.user.id, data.token.trim());
     } catch (err) {
       console.error('FCM token unregister error:', err);
+    }
+  });
+
+  // ── Post-quantum keys ───────────────────────────────────
+  socket.on('publish-pq-keys', (data) => {
+    if (!data || typeof data !== 'object') return;
+    const { pqPublicKey, pqSigningKey } = data;
+    const rid = typeof data.rid === 'string' ? data.rid.slice(0, 64) : undefined;
+    if (!pqKeys.isValidKemEk(pqPublicKey) || !pqKeys.isValidDsaPk(pqSigningKey)) {
+      return socket.emit('error-msg', 'Invalid post-quantum key format');
+    }
+    const pqEncryptedKey = data.pqEncryptedKey === undefined ? null : data.pqEncryptedKey;
+    const pqKeySalt = data.pqKeySalt === undefined ? null : data.pqKeySalt;
+    if ((pqEncryptedKey !== null || pqKeySalt !== null) && (typeof pqEncryptedKey !== 'string' || !pqEncryptedKey || pqEncryptedKey.length > 4096 || typeof pqKeySalt !== 'string' || !pqKeySalt || pqKeySalt.length > 128)) {
+      return socket.emit('error-msg', 'Invalid post-quantum key backup');
+    }
+    try {
+      const current = db.prepare('SELECT public_key, pq_public_key, pq_signing_key FROM users WHERE id = ?').get(socket.user.id);
+      const hasExisting = !!(current && (current.pq_public_key || current.pq_signing_key));
+      const changed = hasExisting && (current.pq_public_key !== pqPublicKey || current.pq_signing_key !== pqSigningKey);
+      const existing = hasExisting ? { pqPublicKey: current.pq_public_key || null, pqSigningKey: current.pq_signing_key || null } : null;
+      if ((e2eStale.isStale(socket.user.id) || (hasExisting && !socket.e2eKeyProven)) && (changed || pqEncryptedKey)) {
+        return socket.emit('pq-keys-conflict', { existing, rid, stale: true });
+      }
+      if (changed && !data.force) {
+        return socket.emit('pq-keys-conflict', { existing, rid });
+      }
+      const fp = pqKeys.keyFingerprint(pqSigningKey, pqKeys.DSA_PK_BYTES);
+      db.transaction(() => {
+        if (pqEncryptedKey && pqKeySalt) {
+          db.prepare('UPDATE users SET pq_public_key = ?, pq_signing_key = ?, pq_encrypted_key = ?, pq_key_salt = ? WHERE id = ?')
+            .run(pqPublicKey, pqSigningKey, pqEncryptedKey, pqKeySalt, socket.user.id);
+        } else {
+          db.prepare('UPDATE users SET pq_public_key = ?, pq_signing_key = ? WHERE id = ?')
+            .run(pqPublicKey, pqSigningKey, socket.user.id);
+        }
+        db.prepare('INSERT OR IGNORE INTO user_pq_signing_keys (user_id, fp, key_b64) VALUES (?, ?, ?)')
+          .run(socket.user.id, fp, pqSigningKey);
+      })();
+      socket.emit('pq-keys-published', { rid });
+      if (changed || !hasExisting) {
+        for (const [, s] of io.sockets.sockets) {
+          if (s.user && s.user.id === socket.user.id && s !== socket) s.emit('e2e-key-sync');
+        }
+        sendKeysToPartners();
+      }
+    } catch (err) {
+      console.error('Publish PQ keys error:', err);
+      socket.emit('error-msg', 'Failed to store post-quantum keys');
+    }
+  });
+
+  socket.on('store-pq-backup', (data) => {
+    if (!data || typeof data !== 'object') return;
+    const { pqEncryptedKey, pqKeySalt } = data;
+    if (typeof pqEncryptedKey !== 'string' || !pqEncryptedKey || pqEncryptedKey.length > 4096 || typeof pqKeySalt !== 'string' || !pqKeySalt || pqKeySalt.length > 128) {
+      return socket.emit('error-msg', 'Invalid post-quantum key backup');
+    }
+    if (e2eStale.isStale(socket.user.id)) return socket.emit('error-msg', 'Encryption key out of sync: sync it before changing backup');
+    try {
+      db.prepare('UPDATE users SET pq_encrypted_key = ?, pq_key_salt = ? WHERE id = ?')
+        .run(pqEncryptedKey, pqKeySalt, socket.user.id);
+      socket.emit('pq-backup-stored');
+    } catch (err) {
+      console.error('Store PQ backup error:', err);
+      socket.emit('error-msg', 'Failed to store post-quantum key backup');
     }
   });
 

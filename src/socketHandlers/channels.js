@@ -169,6 +169,16 @@ module.exports = function register(socket, ctx) {
     const isBracket = view === 'is_bracket' ? 1 : 0;
     const isDocs = view === 'is_docs' ? 1 : 0;
     const isForum = view === 'is_forum' ? 1 : 0;
+    const isEncrypted = data.encrypted ? 1 : 0;
+    if (isEncrypted && (isForum || isCalendar || isOverview || isBracket || isDocs)) {
+      return socket.emit('error-msg', 'End-to-end encryption is only available on standard text channels');
+    }
+    if (isEncrypted) {
+      const creatorKeys = db.prepare('SELECT public_key, signing_key, is_guest FROM users WHERE id = ?').get(socket.user.id);
+      if (!creatorKeys || creatorKeys.is_guest || !creatorKeys.public_key || !creatorKeys.signing_key) {
+        return socket.emit('error-msg', 'Cannot create an encrypted channel until your encryption keys are ready');
+      }
+    }
     // A channel made while a sub-server is open goes in it and takes its
     // required roles.
     const sub = data.subserverId == null ? null : subservers.get(db, data.subserverId);
@@ -183,7 +193,7 @@ module.exports = function register(socket, ctx) {
     try {
       const { id, code } = runSync(structure.insertChannel(db, {
         name, created_by: socket.user.id, is_private: isPrivate, expires_at: expiresAt, is_forum: isForum, is_calendar: isCalendar,
-        is_overview: isOverview, is_bracket: isBracket, is_docs: isDocs, subserver_id: sub ? sub.id : null,
+        is_overview: isOverview, is_bracket: isBracket, is_docs: isDocs, encrypted: isEncrypted, subserver_id: sub ? sub.id : null,
       }, generateUniqueSharedCode));
 
       // Channel templates send the rest of the setup along with the name, so
@@ -219,6 +229,7 @@ module.exports = function register(socket, ctx) {
         is_overview: isOverview,
         is_bracket: isBracket,
         is_docs: isDocs,
+        encrypted: isEncrypted,
         subserver_id: sub ? sub.id : null,
         role_gate: subGate
       };
