@@ -106,13 +106,12 @@ module.exports = function register(socket, ctx) {
     const userId = isInt(data && data.userId) ? data.userId : null;
     if (!userId) return;
     try {
-      const { row, keys: history } = await keyReads.signingKeys(userId);
+      const { row, keys: history, pqKeys: pqHist } = await keyReads.signingKeys(userId);
       const keys = history.map((r) => JSON.parse(r.jwk));
-      socket.emit('signing-key-result', {
-        userId,
-        jwk: row && row.signing_key ? JSON.parse(row.signing_key) : null,
-        keys,
-      });
+      const res = { userId, jwk: row && row.signing_key ? JSON.parse(row.signing_key) : null, keys };
+      if (row?.pq_signing_key) res.pqSigningKey = row.pq_signing_key;
+      if (pqHist && pqHist.length) res.pqKeys = pqHist;
+      socket.emit('signing-key-result', res);
     } catch (err) {
       console.error('Get signing key error:', err);
       socket.emit('error-msg', 'Failed to get signing key');
