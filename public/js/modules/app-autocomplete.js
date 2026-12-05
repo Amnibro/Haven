@@ -162,14 +162,9 @@ _showMentionDropdown() {
   // finds LADY TANEE. Names that start with the letters come first, then
   // names where a word starts with them, then the rest. A name typed in full
   // comes before all of those, so Enter never swaps it for a longer name.
-  const mentionRank = (m) => {
-    const names = [
-      (m.username || '').toLowerCase(),
-      (m.loginName || '').toLowerCase(),
-      (m.id && this._nicknames && this._nicknames[m.id] || '').toLowerCase(),
-    ].filter(Boolean);
+  const rankNames = (names) => {
     let best = -1;
-    for (const n of names) {
+    for (const n of names.filter(Boolean).map(x => String(x).toLowerCase())) {
       const at = n.indexOf(query);
       if (at < 0) continue;
       const rank = at === 0 ? (n.length === query.length ? 0 : 1) : (/[\s._-]/.test(n[at - 1]) ? 2 : 3);
@@ -177,6 +172,7 @@ _showMentionDropdown() {
     }
     return best;
   };
+  const mentionRank = (m) => rankNames([m.username, m.loginName, m.id && this._nicknames && this._nicknames[m.id]]);
   const filtered = (this.channelMembers || [])
     .map((m, i) => ({ m, i, rank: mentionRank(m) }))
     .filter(x => x.rank >= 0)
@@ -206,29 +202,23 @@ _showMentionDropdown() {
   // viewer's personal nickname (if set) or the display name in the dropdown
   // for recognizability, with the @loginName suffix when it differs so
   // people know what'll actually be inserted. (#5290)
-  const everyoneItems = everyoneOptions.map((opt, i) => {
-    const active = (i === 0 && filtered.length === 0) ? ' active' : '';
-    return `<div class="mention-item${active}" data-username="${opt.name}" data-everyone="1"><strong>${opt.label}</strong> <span class="mention-item-handle">${this._escapeHtml(opt.desc)}</span></div>`;
-  }).join('');
-
-  const roleItems = roleOptions.map((r, i) => {
-    const active = (i === 0 && filtered.length === 0 && everyoneOptions.length === 0) ? ' active' : '';
+  const entries = [];
+  everyoneOptions.forEach((opt, i) => entries.push({ rank: rankNames([opt.name]), group: 1, i, html: (active) => `<div class="mention-item${active}" data-username="${opt.name}" data-everyone="1"><strong>${opt.label}</strong> <span class="mention-item-handle">${this._escapeHtml(opt.desc)}</span></div>` }));
+  roleOptions.forEach((r, i) => entries.push({ rank: rankNames([r.name]), group: 2, i, html: (active) => {
     const dot = r.color ? `<span class="mention-role-dot" style="background:${this._escapeHtml(r.color)}"></span>` : '';
     return `<div class="mention-item${active}" data-username="${this._escapeHtml(r.name)}" data-role="1">${dot}<strong>@${this._escapeHtml(r.name)}</strong> <span class="mention-item-handle">${this._escapeHtml(t('settings.admin.mention_role_desc'))}</span></div>`;
-  }).join('');
-
-  const memberItems = filtered.map((m, i) => {
-    const isFirstMember = (i === 0 && everyoneOptions.length === 0 && roleOptions.length === 0);
+  } }));
+  filtered.forEach((m, i) => entries.push({ rank: mentionRank(m), group: 0, i, html: (active) => {
     const nick = m.id && this._nicknames ? this._nicknames[m.id] : '';
     const display = nick || m.username || m.loginName || '';
     const login = m.loginName || m.username || '';
     const suffix = (login && display.toLowerCase() !== login.toLowerCase())
       ? ` <span class="mention-item-handle">@${this._escapeHtml(login)}</span>`
       : '';
-    return `<div class="mention-item${isFirstMember ? ' active' : ''}" data-username="${this._escapeHtml(login)}">${this._escapeHtml(display)}${suffix}</div>`;
-  }).join('');
-
-  dropdown.innerHTML = everyoneItems + roleItems + memberItems;
+    return `<div class="mention-item${active}" data-username="${this._escapeHtml(login)}">${this._escapeHtml(display)}${suffix}</div>`;
+  } }));
+  entries.sort((x, y) => x.rank - y.rank || x.group - y.group || x.i - y.i);
+  dropdown.innerHTML = entries.map((e, k) => e.html(k === 0 ? ' active' : '')).join('');
 
   dropdown.style.display = 'block';
 
