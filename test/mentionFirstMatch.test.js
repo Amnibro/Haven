@@ -8,7 +8,7 @@ test.before(async () => { M = (await import(pathToFileURL(path.join(__dirname, '
 const roles = ['Admin', 'Mod', 'Member', 'Tester', 'Comms Tester', 'Tools Tester'].map((name, id) => ({ id, name }));
 const items = (typed, members) => {
   const dropdown = { innerHTML: '', style: {}, parentElement: null, querySelectorAll: () => [], appendChild() {} };
-  global.document = { getElementById: (id) => id === 'mention-dropdown' ? dropdown : null };
+  global.document = { getElementById: (id) => id === 'mention-dropdown' ? dropdown : null, addEventListener() {} };
   global.t = (k) => k;
   try {
     M._showMentionDropdown.call({ ...M, mentionQuery: typed.toLowerCase(), channelMembers: members, _nicknames: {}, user: { isAdmin: true }, _mentionableRoles: roles, _escapeHtml: (s) => String(s) });
