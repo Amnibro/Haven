@@ -2488,7 +2488,7 @@ function setupSocketHandlers(io, db, opts = {}) {
       // official mode on, and what the server supports, for clients that talk
       // to servers of different versions.
       officialMode: highlights.officialMode(db, socket.user.id),
-      features: [...highlights.FEATURES, 'member_sessions', 'dm_storage', 'unicode_emoji_names', 'channel_read_receipts']
+      features: [...highlights.FEATURES, 'member_sessions', 'dm_storage', 'unicode_emoji_names', 'channel_read_receipts', 'dm_receipts']
     });
 
     // Send current voice counts for sidebar indicators.
