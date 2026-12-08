@@ -16,6 +16,7 @@ _setupDmReceipts() {
   const bind = (id, key, after) => document.getElementById(id)?.addEventListener('change', (e) => { if (!this._userPrefs) this._userPrefs = {}; this._userPrefs[key] = e.target.checked ? 'on' : 'off'; this.socket.emit('set-preference', { key, value: this._userPrefs[key] }); after(); });
   bind('dms-first-toggle', 'dms_first', () => this._applyDmsFirst());
   bind('read-receipts-toggle', 'read_receipts', () => {});
+  bind('channel-receipts-toggle', 'channel_read_receipts', () => {});
   this._applyDmsFirst();
   this._syncDmPrefToggles();
 },
@@ -37,6 +38,29 @@ _paintDmReceipts() {
   paint('messages', this.channels?.find(c => c.code === this.currentChannel)?.is_dm ? this.currentChannel : null);
   paint('dm-pip-messages', this._activeDMPip || null);
 },
+_seenByItem(msgEl) {
+  const ch = this.channels?.find(c => c.code === this.currentChannel);
+  const own = String(msgEl.dataset.userId) === String(this.user?.id);
+  return own && ch && !ch.is_dm && this._userPrefs?.channel_read_receipts === 'on' && !msgEl.closest('#thread-messages, #dm-pip-messages') ? [`<button class="channel-ctx-item" data-action="seen-by">👁 <span>${this._escapeHtml(t('dm_receipts.seen_by'))}</span></button>`] : [];
+},
+_showSeenBy(msgId, x, y) {
+  this.socket.emit('get-message-readers', { messageId: msgId }, (r) => {
+    if (!r || r.error || r.off) return this._showToast?.(r?.error || t('dm_receipts.seen_by_failed'), 'error');
+    document.getElementById('seen-by-menu')?.remove();
+    const box = document.createElement('div');
+    box.id = 'seen-by-menu';
+    box.className = 'channel-ctx-menu';
+    const names = (r.readers || []).map(u => `<div class="channel-ctx-item seen-by-name">${this._escapeHtml(this._getNickname ? this._getNickname(u.id, u.displayName || u.username) : (u.displayName || u.username))}</div>`).join('');
+    box.innerHTML = `<div class="channel-ctx-item seen-by-head" style="opacity:.7;pointer-events:none">👁 ${this._escapeHtml(t('dm_receipts.seen_by'))}${r.readers?.length ? ` (${r.readers.length}${r.more ? '+' : ''})` : ''}</div>${names || `<div class="channel-ctx-item" style="pointer-events:none">${this._escapeHtml(t('dm_receipts.seen_by_none'))}</div>`}${r.more ? `<div class="channel-ctx-item" style="opacity:.7;pointer-events:none">${this._escapeHtml(t('dm_receipts.seen_by_more'))}</div>` : ''}`;
+    box.style.left = x + 'px'; box.style.top = y + 'px'; box.style.maxHeight = '50vh'; box.style.overflowY = 'auto';
+    document.body.appendChild(box);
+    const rect = box.getBoundingClientRect();
+    if (rect.right > window.innerWidth) box.style.left = (window.innerWidth - rect.width - 8) + 'px';
+    if (rect.bottom > window.innerHeight) box.style.top = (window.innerHeight - rect.height - 8) + 'px';
+    const close = (ev) => { if (ev.type === 'keydown' ? ev.key === 'Escape' : !box.contains(ev.target)) { box.remove(); document.removeEventListener('mousedown', close, true); document.removeEventListener('keydown', close, true); } };
+    setTimeout(() => { document.addEventListener('mousedown', close, true); document.addEventListener('keydown', close, true); }, 0);
+  });
+},
 _applyDmsFirst() {
   const split = document.getElementById('sidebar-split'), dm = document.getElementById('dm-pane'), ch = document.getElementById('channels-pane'), handle = document.getElementById('sidebar-split-handle');
   if (!split || !dm || !ch || !handle) return;
@@ -45,7 +69,8 @@ _applyDmsFirst() {
   first ? (split.insertBefore(dm, ch), split.insertBefore(handle, ch)) : (split.insertBefore(ch, dm), split.insertBefore(handle, dm));
 },
 _syncDmPrefToggles() {
-  const a = document.getElementById('dms-first-toggle'), b = document.getElementById('read-receipts-toggle');
+  const a = document.getElementById('dms-first-toggle'), b = document.getElementById('read-receipts-toggle'), c = document.getElementById('channel-receipts-toggle');
+  if (c) c.checked = this._userPrefs?.channel_read_receipts === 'on';
   if (a) a.checked = this._userPrefs?.dms_first === 'on';
   if (b) b.checked = this._userPrefs?.read_receipts !== 'off';
 },

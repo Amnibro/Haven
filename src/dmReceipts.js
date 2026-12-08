@@ -26,4 +26,19 @@ function status(db, cid, reader, online) {
   const kept = db.prepare('SELECT last_id FROM dm_delivered WHERE user_id = ? AND channel_id = ?').get(reader, cid)?.last_id || 0;
   return { read, delivered: Math.max(read, online ? latest(db, cid) : kept) };
 }
-module.exports = { ensureTable, enabled, peerOf, markDelivered, status };
+const channelOn = (db, uid) => db.prepare("SELECT value FROM user_preferences WHERE user_id = ? AND key = 'channel_read_receipts'").get(uid)?.value === 'on';
+const READERS_MAX = 100;
+function readers(db, messageId, uid) {
+  const m = db.prepare('SELECT m.id, m.user_id, m.channel_id, m.thread_id, c.is_dm FROM messages m JOIN channels c ON c.id = m.channel_id WHERE m.id = ?').get(messageId);
+  if (!m || m.thread_id || m.is_dm || m.user_id !== uid) return null;
+  if (!db.prepare('SELECT 1 FROM channel_members WHERE channel_id = ? AND user_id = ?').get(m.channel_id, uid)) return null;
+  if (!channelOn(db, uid)) return { messageId: m.id, off: true };
+  const rows = db.prepare(`SELECT u.id, u.username, COALESCE(u.display_name, u.username) AS displayName
+    FROM read_positions rp JOIN users u ON u.id = rp.user_id
+    JOIN channel_members cm ON cm.channel_id = rp.channel_id AND cm.user_id = rp.user_id
+    JOIN user_preferences p ON p.user_id = u.id AND p.key = 'channel_read_receipts' AND p.value = 'on'
+    WHERE rp.channel_id = ? AND rp.last_read_message_id >= ? AND rp.user_id != ?
+    ORDER BY u.username COLLATE NOCASE LIMIT ?`).all(m.channel_id, m.id, uid, READERS_MAX + 1);
+  return { messageId: m.id, readers: rows.slice(0, READERS_MAX), more: rows.length > READERS_MAX };
+}
+module.exports = { ensureTable, enabled, peerOf, markDelivered, status, channelOn, readers, READERS_MAX };

@@ -2038,6 +2038,8 @@
       "mouse_nav_hint": "Back closes the thread or pop-out DM you opened, or returns to the channel you came from. Turn this off if a side button is your push to talk or a hotkey in another program: the side buttons then do nothing in Haven.",
       "read_receipts": "Read receipts in DMs",
       "read_receipts_hint": "Show Delivered and Seen under your last message in a DM. Turning this off also stops others from seeing when you have read theirs.",
+      "channel_receipts": "Read receipts in channels",
+      "channel_receipts_hint": "Right-click your own channel message and pick Seen by to list who has read it. Only people who turned this on are listed, and turning it on lists you for their messages too.",
       "hover_profile_card": "Show profile card on hover",
       "hover_profile_card_hint": "Hovering over a name or avatar shows a quick profile preview. Clicking opens the full card either way.",
       "official_style": "Official messages",
@@ -5822,6 +5824,10 @@
     "unavailable": "The release notes aren't available on this server."
   },
   "dm_receipts": {
+    "seen_by": "Seen by",
+    "seen_by_none": "Nobody with receipts on has read this yet",
+    "seen_by_more": "and more",
+    "seen_by_failed": "Could not load who saw this",
     "sent": "Sent",
     "delivered": "Delivered",
     "seen": "Seen"

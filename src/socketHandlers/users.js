@@ -862,7 +862,7 @@ module.exports = function register(socket, ctx) {
       // 'recent', 'alpha' or 'manual', and the order you arranged it in.
       'dm_sort',
       'dm_order',
-      'read_receipts', 'dms_first',
+      'read_receipts', 'dms_first', 'channel_read_receipts',
       // How your DM list is sorted on every device (app-dm-sort.js):
       // 'recent', 'alpha' or 'manual', and the order you arranged it in.
       'dm_sort',
@@ -895,7 +895,7 @@ module.exports = function register(socket, ctx) {
     if (key === 'server_mute' && value !== 'all' && value !== 'mentions') return;
     if (key === 'media_group_layout' && !MEDIA_GROUP_LAYOUTS.includes(value)) return;
     if (key === 'dm_sort' && !DM_SORT_MODES.includes(value)) return;
-    if ((key === 'read_receipts' || key === 'dms_first') && value !== 'on' && value !== 'off') return;
+    if ((key === 'read_receipts' || key === 'dms_first' || key === 'channel_read_receipts') && value !== 'on' && value !== 'off') return;
     if (key === 'dm_sort' && !DM_SORT_MODES.includes(value)) return;
     // Members pick from Haven's own themes and the published theme files. A
     // refusal is quiet: the picker only offers allowed themes, so this is a
