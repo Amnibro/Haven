@@ -1,0 +1,40 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const net = require('node:net');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+const { spawn, spawnSync } = require('node:child_process');
+const fakeLdap = require('./ldapFake');
+const freePort = () => new Promise((res, rej) => { const s = net.createServer(); s.once('error', rej); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => res(port)); }); });
+test('people sign in with their LDAP password, and LDAP cannot take over a local account', async t => {
+  const root = path.resolve(__dirname, '..');
+  const dataDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'haven-ldap-'));
+  const srv = await fakeLdap({ users: { ada: { dn: 'uid=ada,ou=people,dc=test', password: 'pw-ada', name: 'Ada Lovelace' }, owner: { dn: 'uid=owner,ou=people,dc=test', password: 'ldap-owner' } } });
+  const port = await freePort();
+  const env = { ...process.env, HAVEN_DATA_DIR: dataDir, FORCE_HTTP: 'true', HOST: '127.0.0.1', JWT_SECRET: 'b'.repeat(64), PORT: String(port), LDAP_URL: `ldap://127.0.0.1:${srv.port}`, LDAP_BASE_DN: 'ou=people,dc=test' };
+  const seed = spawnSync(process.execPath, ['-e', `
+    const bcrypt = require('bcryptjs');
+    const db = require('./src/database').initDatabase();
+    db.prepare("INSERT INTO users (username, password_hash, is_admin) VALUES ('owner', ?, 1)").run(bcrypt.hashSync('local-owner', 4));
+    db.close();
+  `], { cwd: root, env, encoding: 'utf8' });
+  assert.equal(seed.status, 0, seed.stderr || seed.stdout);
+  let logs = '';
+  const child = spawn(process.execPath, ['server.js'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  child.stdout.on('data', c => { logs += c; });
+  child.stderr.on('data', c => { logs += c; });
+  t.after(async () => { srv.close(); if (child.exitCode === null) { child.kill('SIGTERM'); await new Promise(r => child.once('exit', r)); } await fs.promises.rm(dataDir, { recursive: true, force: true }); });
+  const base = `http://127.0.0.1:${port}`;
+  for (let i = 0; ; i++) { if (await fetch(`${base}/api/health`).then(r => r.ok).catch(() => false)) break; if (i > 300) throw new Error(logs); await new Promise(r => setTimeout(r, 100)); }
+  const login = (username, password) => fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password, eulaVersion: '1', ageVerified: true }) }).then(async r => ({ status: r.status, json: await r.json().catch(() => ({})) }));
+  const first = await login('ada', 'pw-ada');
+  assert.equal(first.status, 200, JSON.stringify(first.json) + logs.slice(-2000));
+  assert.ok(first.json.token);
+  assert.equal(first.json.user.displayName, 'Ada Lovelace');
+  assert.equal((await login('ada', 'pw-ada')).status, 200);
+  assert.equal((await login('ada', 'nope')).status, 401);
+  assert.equal((await login('owner', 'ldap-owner')).status, 401);
+  assert.equal((await login('owner', 'local-owner')).status, 200);
+});

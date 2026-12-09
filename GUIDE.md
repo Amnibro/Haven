@@ -1173,6 +1173,13 @@ to create or rename anything. It lives in your **data directory**:
 | `OIDC_CLIENT_SECRET` | *(empty)* | Client secret for single sign-on. Kept out of the database on purpose, so backups never carry it |
 | `PUBLIC_URL` | *(auto-detected)* | Your server's public address, including `https://`. Only needed if Haven cannot work it out itself, see below |
 | `HAVEN_ALLOW_PRIVATE_CALLBACKS` | `false` | Let bot callback URLs point at private addresses (`10.x`, `192.168.x`, `localhost`, `.local`). Off by default so a webhook cannot be pointed at your internal network. Turn it on only if your bot really does run on the same LAN or in a sibling Docker container. Cloud metadata addresses (`169.254.x.x`) stay blocked regardless |
+| `LDAP_URL` | *(empty)* | Turns on LDAP sign-in, for example `ldaps://ldap.example.com`. People with no Haven account sign in with their directory name and password and get an account on first sign-in. Existing Haven accounts keep their own password. |
+| `LDAP_BASE_DN` | *(empty)* | Where to look people up, for example `ou=people,dc=example,dc=com`. Use this or `LDAP_USER_DN_TEMPLATE`. |
+| `LDAP_USER_ATTR` | `uid` | The attribute that holds the sign-in name (`sAMAccountName` on Active Directory). |
+| `LDAP_BIND_DN` / `LDAP_BIND_PASSWORD` | *(empty)* | A read-only service account for the lookup, when the directory does not allow anonymous searches. |
+| `LDAP_USER_DN_TEMPLATE` | *(empty)* | Skip the lookup and bind straight as `uid={username},ou=people,dc=example,dc=com`. |
+| `LDAP_REQUIRED_GROUP` | *(empty)* | Only members of this group DN may sign in (needs the lookup mode). |
+| `LDAP_TLS_INSECURE` | `false` | Accept a self-signed certificate on `ldaps://`. |
 | `BIRCH_PROXY_URL` | *(empty)* | Address of a Birch bot you run, for example `http://127.0.0.1:3002`. Haven forwards `/birch` to it and shows the Birch card in Activities only while the bot answers. Empty means no Birch. Point it only at a bot you installed yourself, see [Birch on your server](docs/birch.md) |
 
 After editing `.env`, restart the server.
