@@ -15,11 +15,32 @@ export default {
 _categoryLayout() {
   let mine = '';
   try { mine = localStorage.getItem('haven_category_layout') || ''; } catch { /* storage blocked: follow the server */ }
-  if (mine === 'tabs' || mine === 'list') return mine;
+  if (mine === 'tabs' || mine === 'list' || mine === 'pages') return mine;
   return this.serverSettings?.category_layout === 'tabs' ? 'tabs' : 'list';
 },
 
+_categoryPage(cats) {
+  let page = '';
+  try { page = localStorage.getItem('haven_cat_page') || ''; } catch { page = ''; }
+  return cats.includes(page) ? page : cats.find(Boolean);
+},
+_serverBarBottom(on) {
+  const bar = document.getElementById('server-bar'), app = document.getElementById('app'), body = document.getElementById('app-body');
+  if (!bar || !app || !body) return;
+  document.documentElement.classList.toggle('server-bar-bottom', !!on);
+  on ? app.insertBefore(bar, body.nextSibling) : bar.parentElement === app && body.insertBefore(bar, body.firstChild);
+},
+_setupServerBarBottom() {
+  const box = document.getElementById('server-bar-bottom-toggle');
+  let on = false;
+  try { on = localStorage.getItem('haven_server_bar_bottom') === '1'; } catch { on = false; }
+  this._serverBarBottom(on);
+  if (!box) return;
+  box.checked = on;
+  box.addEventListener('change', () => { try { box.checked ? localStorage.setItem('haven_server_bar_bottom', '1') : localStorage.removeItem('haven_server_bar_bottom'); } catch {} this._serverBarBottom(box.checked); });
+},
 _setupCategoryLayoutPicker() {
+  this._setupServerBarBottom();
   const select = document.getElementById('category-layout-select');
   if (!select) return;
   try { select.value = localStorage.getItem('haven_category_layout') || ''; } catch { select.value = ''; } // storage blocked: show the default
@@ -46,7 +67,7 @@ _categoryShortNames() {
 // In tab mode every category header goes into one wrapping grid, placed
 // where the first category starts; their channels follow in order below.
 _categoryHeaderHolder(list) {
-  if (this._categoryLayout() !== 'tabs') return list;
+  if (!['tabs', 'pages'].includes(this._categoryLayout())) return list;
   let holder = list.querySelector(':scope > .category-tabs');
   if (!holder) {
     holder = document.createElement('div');
