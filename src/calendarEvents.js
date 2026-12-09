@@ -47,6 +47,13 @@ function ensureTables(db) {
       PRIMARY KEY (event_id, user_id)
     );
     CREATE INDEX IF NOT EXISTS idx_calendar_rsvps_user ON calendar_rsvps(user_id);
+    CREATE TABLE IF NOT EXISTS calendar_availability (
+      channel_id INTEGER NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      slot INTEGER NOT NULL,
+      PRIMARY KEY (channel_id, user_id, slot)
+    );
+    CREATE INDEX IF NOT EXISTS idx_calendar_availability_slot ON calendar_availability(channel_id, slot);
   `);
 }
 
@@ -245,7 +252,15 @@ function setRsvp(db, id, userId, status) {
     .run(id, userId, status);
 }
 
+function availability(db, channelId, fromSlot, toSlot) {
+  return db.prepare('SELECT a.slot, a.user_id AS userId, COALESCE(u.display_name, u.username) AS name FROM calendar_availability a JOIN users u ON u.id = a.user_id WHERE a.channel_id = ? AND a.slot >= ? AND a.slot < ? ORDER BY a.slot, a.user_id').all(channelId, fromSlot, toSlot);
+}
+function setAvailability(db, channelId, userId, slots, on) {
+  const stmt = db.prepare(on ? 'INSERT OR IGNORE INTO calendar_availability (channel_id, user_id, slot) VALUES (?, ?, ?)' : 'DELETE FROM calendar_availability WHERE channel_id = ? AND user_id = ? AND slot = ?');
+  db.transaction(() => slots.forEach(s => stmt.run(channelId, userId, s)))();
+}
 module.exports = {
+  availability, setAvailability,
   LIMITS, STATUSES, ensureTables, parseEvent, parseRange, listRange, upcoming,
   getRow, getEvent, attendees, createEvent, updateEvent, deleteEvent, setRsvp,
 };

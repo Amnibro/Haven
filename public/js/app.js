@@ -93,6 +93,7 @@ import ForumVoteMethods from './modules/app-forum-votes.js?v=4.24.3';
 import ForumCohostMethods from './modules/app-forum-cohosts.js?v=4.34.7002';
 import ForumPictureVoteMethods from './modules/app-forum-picture-votes.js?v=4.24.3';
 import CalendarMethods from './modules/app-calendar.js?v=4.31.7410';
+import CalendarAvailabilityMethods from './modules/app-calendar-availability.js?v=4.33.1';
 import OverviewMethods from './modules/app-overview.js?v=4.31.2';
 import BracketMethods from './modules/app-brackets.js?v=4.31.2';
 import DocsMethods from './modules/app-docs.js?v=4.31.2';
@@ -731,6 +732,7 @@ Object.assign(HavenApp.prototype,
   ForumBlogMethods,
   ForumPictureVoteMethods,
   CalendarMethods,
+  CalendarAvailabilityMethods,
   OverviewMethods,
   BracketMethods,
   DocsMethods,
