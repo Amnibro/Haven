@@ -2078,6 +2078,38 @@ DELETE https://your-server.com/api/webhooks/<token>/commands/leaderboard
 
 When a user types `/leaderboard`, Haven sends a POST to your bot's callback URL with the command details, signed with HMAC so you can verify authenticity.
 
+### Commands Without a Slash
+
+Add `"conversational": true` when you register a command and people can use it like talking to the bot: a message that starts with the command word (`weather paris`), or with the bot's name and the word (`@WeatherBot weather paris`), reaches your callback as a `slash_command` event with `"conversational": true` and the message's `messageId`. The message itself still posts as normal chat. Pick a word people won't type by accident.
+
+### Giving and Removing Roles
+
+Turn on the bot's moderation switch, then:
+
+```
+GET  https://your-server.com/api/webhooks/<token>/roles
+POST https://your-server.com/api/webhooks/<token>/roles/assign   {"userId": 42, "roleName": "Helper"}
+POST https://your-server.com/api/webhooks/<token>/roles/remove   {"userId": 42, "roleId": 7}
+```
+
+A bot can hand out a role only when the person who made it could: they need **Promote users**, and the role must be below their own level. Add `"channelCode"` for a channel-only role. Pair this with a slash command to build `/iam gamer`-style self roles.
+
+### Bot Directory and Bot Catalog
+
+Members open **🤖 Bots** (or type `/bots`) to see every bot in their channels and what it answers to. An admin can also point the server at a bot catalog: a JSON file at an https address shaped like this:
+
+```json
+{ "bots": [ { "name": "Weather", "description": "Forecasts on request", "avatar": "https://…/icon.png",
+  "homepage": "https://…", "callbackUrl": "https://…/haven", "installUrl": "https://…/haven/install",
+  "commands": [ { "command": "weather", "description": "Forecast for a city", "conversational": true } ] } ] }
+```
+
+**Add to this channel** creates the bot, registers its commands and sends an `install` event with the new token to `installUrl`. A bot without an `installUrl` shows its token to the admin to hand over.
+
+### Any Language
+
+The whole bot API is plain HTTP and JSON, described in [`docs/bot-api.openapi.json`](docs/bot-api.openapi.json). Feed that file to an OpenAPI generator to get a ready-made client in Python, Go, Java, C#, Rust, Kotlin, Swift, PHP or Ruby, for example `openapi-generator-cli generate -i docs/bot-api.openapi.json -g python -o haven-bot`. Callbacks are signed: check `X-Haven-Signature` against the HMAC-SHA256 of the raw body with your callback secret.
+
 ### Rate Limits
 
 All webhook endpoints are rate-limited to **30 requests per minute** per IP.
