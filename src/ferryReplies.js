@@ -85,7 +85,7 @@ function excerptOf(content) {
 
 // The line a Haven reply starts with on Discord, or '' when the message it
 // answers is gone. Discord markdown: "-#" is small grey text.
-function replyLine(db, { replyToHavenId, link, guildId }) {
+function replyLine(db, { replyToHavenId, link, guildId, links = true }) {
   if (!replyToHavenId) return '';
   const target = db.prepare(`
     SELECT m.content, m.is_webhook, m.webhook_username, COALESCE(u.display_name, u.username) AS name
@@ -97,8 +97,8 @@ function replyLine(db, { replyToHavenId, link, guildId }) {
   // A mention shows the Discord name; whether it pings is up to the
   // admin's "Allow mentions" setting, which the message is sent under.
   const who = discord && discord.authorId ? `<@${discord.authorId}>` : `**${name.replace(/[*_`~|\\]/g, '')}**`;
-  const quote = excerptOf(target.content).replace(/[*_`~|\\]/g, '');
-  const jump = discord && guildId && SNOWFLAKE.test(String(guildId))
+  const quote = excerptOf(links ? target.content : String(target.content || '').replace(/<?\b(?:https?:\/\/|www\.)[^\s>]+>?/gi, '🔗')).replace(/[*_`~|\\]/g, '');
+  const jump = links && discord && guildId && SNOWFLAKE.test(String(guildId))
     ? ` [↗](https://discord.com/channels/${guildId}/${link.discord_channel_id}/${discord.id})`
     : '';
   return `-# ↩ ${who}${quote ? `: ${quote}` : ''}${jump}\n`;

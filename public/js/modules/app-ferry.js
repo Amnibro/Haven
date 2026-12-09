@@ -607,6 +607,9 @@ export default {
         ${toggle('ferry_allow_mentions', t('modals.ferry.allow_mentions'), t('modals.ferry.allow_mentions_hint'), st.allowMentions, false)}
         ${toggle('ferry_relay_bots', t('modals.ferry.relay_bots'), t('modals.ferry.relay_bots_hint'), st.relayBots, false)}
         ${toggle('ferry_copy_files', t('modals.ferry.copy_files'), t('modals.ferry.copy_files_hint'), st.copyFiles, false)}
+        ${toggle('ferry_reply_links', t('modals.ferry.reply_links'), t('modals.ferry.reply_links_hint'), st.replyLinks !== false, false)}
+        ${toggle('ferry_discord_media_only', t('modals.ferry.discord_media'), t('modals.ferry.discord_media_hint'), !!st.discordMedia, false)}
+        <div class="ferry-fallback-row"><label for="ferry-fallback-urls">${t('modals.ferry.fallback_urls')}</label><div style="display:flex;gap:7px"><input type="text" id="ferry-fallback-urls" class="settings-text-input" style="flex:1" maxlength="1100" placeholder="https://backup.example.com" value="${this._escapeHtml(String(st.fallbackUrls || '').split('\n').join(', '))}"><button type="button" class="btn-sm" id="ferry-fallback-save">${t('modals.ferry.save')}</button></div><small class="settings-hint">${t('modals.ferry.fallback_urls_hint')}</small></div>
         ${publicUrlWarning}
       </details>
     `;
@@ -639,6 +642,7 @@ export default {
       });
     });
 
+    body.querySelector('#ferry-fallback-save')?.addEventListener('click', () => this.socket.emit('ferry:set-fallback-urls', { value: body.querySelector('#ferry-fallback-urls').value }));
     body.querySelectorAll('[data-ferry-toggle]').forEach(el => {
       el.addEventListener('change', () => {
         this.socket.emit('ferry:set-option', { key: el.dataset.ferryToggle, value: el.checked });

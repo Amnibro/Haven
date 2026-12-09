@@ -177,6 +177,13 @@ module.exports = function registerLinkPreview(deps) {
       const item = await mediaProxy.fetchAndCache(url, { allowPrivate: allowPrivatePreviews });
       return send(item);
     } catch (err) {
+      const fresh = await require('../ferry').refreshDiscordUrl(url).catch(() => null);
+      if (fresh) {
+        try { return send(mediaProxy.get(fresh) || await mediaProxy.fetchAndCache(fresh, { allowPrivate: allowPrivatePreviews })); } catch { }
+      }
+      return failMedia(err);
+    }
+    function failMedia(err) {
       // A transparent 1x1 would silently hide broken images; a status code lets
       // the client fall back to its own placeholder. The body never says why
       // (private address, DNS failure, refused port); the log does.

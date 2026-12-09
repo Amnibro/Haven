@@ -30,6 +30,8 @@ const TOGGLES = new Set([
   'ferry_allow_mentions',
   'ferry_relay_bots',
   'ferry_copy_files',
+  'ferry_reply_links',
+  'ferry_discord_media_only',
 ]);
 
 module.exports = function register(socket, ctx) {
@@ -161,6 +163,14 @@ module.exports = function register(socket, ctx) {
     setTimeout(sendConfig, 600);
   });
 
+  socket.on('ferry:set-fallback-urls', (data) => {
+    if (!isAdmin()) return socket.emit('error-msg', 'Only admins can configure Ferry');
+    const urls = String(data?.value || '').split(/[\s,]+/).map(u => u.trim().replace(/\/+$/, '')).filter(Boolean);
+    if (urls.length > 5 || urls.some(u => u.length > 200 || !/^https:\/\/[a-z0-9.-]+(:\d+)?(\/[^\s]*)?$/i.test(u))) return socket.emit('error-msg', 'Use up to 5 https:// addresses');
+    ferry.setSetting('ferry_fallback_urls', urls.join('\n'));
+    logAudit({ actor: socket.user, action: 'ferry_option_set', target_type: 'server', target_id: null, details: { key: 'ferry_fallback_urls', value: urls.length } });
+    setTimeout(sendConfig, 300);
+  });
   socket.on('ferry:set-role-permission', (data) => {
     if (!isAdmin()) return socket.emit('error-msg', 'Only admins can configure Ferry');
     const roleId = parseInt(data?.roleId);
