@@ -1710,12 +1710,20 @@
           </label>
           <small class="settings-hint" data-i18n="settings.layout.dms_first_hint">Show your direct messages first in the sidebar, with the server's channels below them. Saved on your account.</small>
         </div>
+        <div class="settings-subsection" id="layout-server-bar-subsection">
+          <label class="toggle-row">
+            <span data-i18n="settings.layout.server_bar_bottom">Server bar along the bottom</span>
+            <input type="checkbox" id="server-bar-bottom-toggle">
+          </label>
+          <small class="settings-hint" data-i18n="settings.layout.server_bar_bottom_hint">Moves your servers to a strip under the chat, the way Guilded did. Pair it with Pages below for one channel section at a time. Saved per browser.</small>
+        </div>
         <div class="settings-subsection" id="layout-categories-subsection">
           <small class="settings-group-label">🗂️ <span data-i18n="settings.layout.categories.title">Channel Categories</span></small>
           <select id="category-layout-select" class="settings-select">
             <option value="" data-i18n="settings.layout.categories.server">Server default</option>
             <option value="list" data-i18n="settings.layout.categories.list">List</option>
             <option value="tabs" data-i18n="settings.layout.categories.tabs">Tabs</option>
+            <option value="pages" data-i18n="settings.layout.categories.pages">Pages, one section at a time</option>
           </select>
           <small class="settings-hint" data-i18n="settings.layout.categories.hint">Show category headers as a list or as a grid of tabs. Server default follows the admin's choice. Saved per browser.</small>
         </div>

@@ -1800,11 +1800,14 @@
       "title": "Layout",
       "dms_first": "Direct messages above channels",
       "dms_first_hint": "Show your direct messages first in the sidebar, with the server's channels below them. Saved on your account.",
+      "server_bar_bottom": "Server bar along the bottom",
+      "server_bar_bottom_hint": "Moves your servers to a strip under the chat, the way Guilded did. Pair it with Pages below for one channel section at a time. Saved per browser.",
       "categories": {
         "title": "Channel Categories",
         "server": "Server default",
         "list": "List",
         "tabs": "Tabs",
+        "pages": "Pages, one section at a time",
         "hint": "Show category headers as a list or as a grid of tabs. Server default follows the admin's choice. Saved per browser."
       },
       "style": {
