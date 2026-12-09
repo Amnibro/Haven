@@ -176,6 +176,23 @@ function boolSetting(key, fallback = false) {
   return v === '1' || v === 'true';
 }
 
+const ferryBaseState = { at: 0, best: null, checking: false };
+function ferryBaseCandidates() {
+  const main = (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '');
+  const extra = getSetting('ferry_fallback_urls', '').split(/[\s,]+/).map(u => u.trim().replace(/\/+$/, '')).filter(u => /^https:\/\/[^\s/]+/i.test(u));
+  return [...new Set([main, ...extra].filter(Boolean))];
+}
+function ferryBase() {
+  const list = ferryBaseCandidates();
+  if (list.length < 2) return list[0] || '';
+  if (!ferryBaseState.checking && Date.now() - ferryBaseState.at > 5 * 60000) {
+    ferryBaseState.checking = true;
+    Promise.all(list.map(u => fetch(`${u}/api/health`, { signal: AbortSignal.timeout(4000) }).then(r => r.ok).catch(() => false)))
+      .then(ok => { ferryBaseState.best = list[ok.indexOf(true)] || null; })
+      .finally(() => { ferryBaseState.at = Date.now(); ferryBaseState.checking = false; });
+  }
+  return list.includes(ferryBaseState.best) ? ferryBaseState.best : list[0];
+}
 function getConfig() {
   return {
     enabled:        boolSetting('ferry_enabled', false),
@@ -185,6 +202,9 @@ function getConfig() {
     allowMentions:  boolSetting('ferry_allow_mentions', false),
     relayBots:      boolSetting('ferry_relay_bots', false),
     copyFiles:      boolSetting('ferry_copy_files', false),
+    replyLinks:     boolSetting('ferry_reply_links', true),
+    fallbackUrls:   getSetting('ferry_fallback_urls', ''),
+    discordMedia:   boolSetting('ferry_discord_media_only', false),
     // "=>" and not ">>": a leading ">" is Haven's blockquote marker, so an
     // unresolved ">>Server#general hi" would silently render as a quote
     // instead of showing the user that their target did not match. "=>" has no
@@ -237,6 +257,23 @@ function requestBody(payload, files = []) {
  * retry_after, retries once on a 5xx. Everything else surfaces to the caller
  * so the admin UI can show the real reason a pairing is broken.
  */
+const discordRefreshed = new Map();
+async function refreshDiscordUrl(url) {
+  let u;
+  try { u = new URL(url); } catch { return null; }
+  if (!['cdn.discordapp.com', 'media.discordapp.net'].includes(u.hostname) || !u.pathname.startsWith('/attachments/')) return null;
+  const hit = discordRefreshed.get(url);
+  if (hit && hit.until > Date.now()) return hit.url;
+  if (!getSetting('ferry_bot_token', '')) return null;
+  const res = await discordRequest('POST', '/attachments/refresh-urls', { attachment_urls: [url] }).catch(() => null);
+  const fresh = res?.refreshed_urls?.[0]?.refreshed;
+  if (!fresh) return null;
+  let ex = 0;
+  try { ex = parseInt(new URL(fresh).searchParams.get('ex') || '0', 16) * 1000; } catch { ex = 0; }
+  if (discordRefreshed.size > 5000) discordRefreshed.clear();
+  discordRefreshed.set(url, { url: fresh, until: ex ? ex - 60000 : Date.now() + 3600000 });
+  return fresh;
+}
 async function discordRequest(method, path, body, { files = [] } = {}, attempt = 0) {
   const { token } = getConfig();
   if (!token) throw new Error('No Discord bot token configured');
@@ -1724,7 +1761,7 @@ function sanitizeWebhookUsername(name) {
 function absoluteAvatarUrl(avatar) {
   if (!avatar || typeof avatar !== 'string') return null;
   if (/^https?:\/\//i.test(avatar)) return avatar;
-  const base = (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '');
+  const base = ferryBase();
   if (!base) return null;
   return base + (avatar.startsWith('/') ? avatar : '/' + avatar);
 }
@@ -1812,7 +1849,7 @@ async function takeUploads(content, sender) {
     files.push({ rel: stored, name: (spoiler ? 'SPOILER_' : '') + attachmentName(shownName || stored) });
     return null;
   };
-  const base = (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '');
+  const base = ferryBase();
   let text = own.content
     .replace(UPLOAD_FILE_RE, (m, spoiler, name, stored) => {
       const why = take(stored, name, !!spoiler);
@@ -1830,7 +1867,7 @@ async function takeUploads(content, sender) {
 }
 
 function absolutizeUploads(content) {
-  const base = (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '');
+  const base = ferryBase();
   if (!base) return content;
   return content.replace(/(^|\s)(\/uploads\/[^\s]+)/g, (_m, pre, p) => `${pre}${base}${p}`);
 }
@@ -1960,10 +1997,27 @@ async function ensureLinkWebhook(link) {
 /**
  * Relays one Haven message to one paired Discord channel, as the Haven author.
  */
+async function keepMediaOnDiscord(havenMessageId, files, attachments) {
+  const row = deps.db.prepare('SELECT m.content, m.user_id, c.code FROM messages m JOIN channels c ON c.id = m.channel_id WHERE m.id = ?').get(havenMessageId);
+  if (!row || !row.code || typeof row.content !== 'string') return;
+  let content = row.content;
+  const moved = [];
+  files.forEach((f, i) => {
+    const a = attachments.find(x => x && x.filename === f.name) || attachments[i];
+    if (!a || !/^https:\/\/(cdn\.discordapp\.com|media\.discordapp\.net)\//.test(a.url || '') || !content.includes(`/uploads/${f.rel}`)) return;
+    content = content.split(`/uploads/${f.rel}`).join(a.url);
+    moved.push(f.rel);
+  });
+  if (!moved.length) return;
+  deps.editHavenMessage({ havenMessageId, channelCode: row.code, content });
+  const { releasableUploads } = require('./socketHandlers/helpers');
+  const storage = require('./storage');
+  for (const rel of releasableUploads(deps.db, moved, [row.user_id])) await storage.softDelete(rel);
+}
 async function sendToDiscord(link, { username, avatar, content, sender, havenMessageId = null, replyTo = null }) {
   const guild = guilds.get(String(link.guild_id || ''));
   const { text, files } = await takeUploads(content, sender);
-  const body = outboundBody(ferryReplies.replyLine(deps.db, { replyToHavenId: replyTo, link, guildId: link.guild_id }) + text, guild);
+  const body = outboundBody(ferryReplies.replyLine(deps.db, { replyToHavenId: replyTo, link, guildId: link.guild_id, links: boolSetting('ferry_reply_links', true) }) + text, guild);
   if (!body.trim() && !files.length) return;
   if (isForumType(link.discord_channel_type)) { touchLink(link.id, KIND_MISMATCH); return; }
 
@@ -1973,6 +2027,7 @@ async function sendToDiscord(link, { username, avatar, content, sender, havenMes
       const sent = await executeWebhook(hook.id, hook.token, await webhookPayload(link, guild, { username, avatar, body }), { files });
       if (havenMessageId && sent && sent.id) {
         ferryReplies.recordPair(deps.db, { havenMessageId, discordMessageId: sent.id, discordChannelId: link.discord_channel_id });
+        if (files.length && Array.isArray(sent.attachments) && boolSetting('ferry_discord_media_only', false)) await keepMediaOnDiscord(havenMessageId, files, sent.attachments).catch(err => console.error('[Ferry] Keeping media on Discord failed:', err.message));
       }
       touchLink(link.id, null);
     } catch (err) {
@@ -2432,6 +2487,9 @@ function getFerryState() {
     allowMentions: cfg.allowMentions,
     relayBots: cfg.relayBots,
     copyFiles: cfg.copyFiles,
+    replyLinks: cfg.replyLinks,
+    discordMedia: cfg.discordMedia,
+    fallbackUrls: cfg.fallbackUrls,
     trigger: cfg.trigger,
     // The admin needs to know avatars will be missing before wondering why.
     publicUrlSet: !!(process.env.PUBLIC_URL || '').trim(),
@@ -2471,6 +2529,9 @@ function inviteUrl(applicationId) {
 }
 
 module.exports = {
+  refreshDiscordUrl,
+  keepMediaOnDiscord,
+  ferryBase,
   initFerry,
   // Pure helpers, exported for tests as much as for callers.
   resolveFerryTarget,
