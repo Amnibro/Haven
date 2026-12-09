@@ -12,6 +12,16 @@ Data & privacy: delete your messages older than a chosen age, delete them
 automatically, download your data, and block people.
 
 ### Added
+- An inbox for reactions to your messages, deleting welcome messages, a text alignment switch, /timezone, a friends list on the web, and starting a DM by typing a name.
+- Guilded-style sidebar: a Pages category layout, a server bar along the bottom, and Channels and DMs as tabs with Join and Create behind a plus button.
+- Calendar channels show when everyone is free.
+- Ferry: a switch for reply links, backup addresses, and keeping uploads on Discord.
+- A role can take every permission of a parent role.
+- Report a message to moderators, a reports queue, and a community policy shown with /rules.
+- Bots: a role API, commands without a slash, a bot directory (/bots) and a bot catalog. The bot API is published as OpenAPI for clients in any language.
+- Emoji and soundboard packs export from one Haven server and import on another.
+- LDAP sign-in, by directory search or a DN template, with an optional required group.
+- Emoji in display names.
 - Activities: Pool (eight-ball against the computer or a friend, three strengths, practice) and Minigolf (nine holes from meadow to volcano, solo, against the computer or a friend), both in 3D, with server leaderboards. Shippy Container is now 3D too, with the same rules and leaderboard. All three run from one web page (`/games/arcade/`), so Android and iOS show them when the server has it. They use WebGPU and fall back to WebGL2.
 - Settings, Data & privacy, with the same four items on the web, Android and iOS:
   - Delete my messages: all of them, or only those older than 1 day, 7 days, 30 days, 90 days or 1 year. Messages a moderator protected stay. Shown when the server allows members to delete their own messages, as before.
@@ -22,6 +32,7 @@ automatically, download your data, and block people.
 - The session list names the Haven apps for Android and iOS, with the phone's model.
 
 ### Fixed
+- The sign-up captcha no longer spins forever when the desktop app comes back from the browser during a sign-in through another Haven server.
 - Search `from:` only listed a short set of recent or currently visible users, so typing could not find other members. The picker now puts recent message authors first, then the rest of the member list, and type-ahead filters that full list (prefix first, then contains).
 - Group DMs: a device signed in with an outdated encryption key (an old install, or a key reset made elsewhere) could replace your group signing key for every device, so your messages from your other devices showed as "could not be verified" or "keys changed" to everyone. The server now refuses a signing key or signing backup from a connection whose encryption key it has just turned down, and the web app refuses to sign, rotate or replace the key until the device has synced. Only an explicit key reset, or Reset group signing key when asked, makes a new one.
 - Group DMs: an attachment could carry the wrong key number if the group key changed while it was being encrypted.
