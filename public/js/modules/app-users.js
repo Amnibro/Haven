@@ -898,7 +898,7 @@ _showProfilePopup(profile) {
     : '';
   const actionsHtml = isSelf
     ? `<button class="profile-popup-action-btn profile-edit-btn" id="profile-popup-edit-btn">✏️ ${t('users.edit_profile')}</button><button class="profile-popup-action-btn profile-dm-btn" data-dm-uid="${profile.id}" title="${t('users.notes_to_self')}">📝 ${t('users.notes_to_self')}</button>`
-    : `<button class="profile-popup-action-btn profile-dm-btn" data-dm-uid="${profile.id}">💬 ${t('users.message_btn')}</button>${gearBtnHtml}${blockBtnHtml}`;
+    : `<button class="profile-popup-action-btn profile-dm-btn" data-dm-uid="${profile.id}">💬 ${t('users.message_btn')}</button>${this._friendBtnHtml(profile.id)}${gearBtnHtml}${blockBtnHtml}`;
 
   const popup = document.createElement('div');
   popup.id = 'profile-popup';
@@ -1039,6 +1039,7 @@ _showProfilePopup(profile) {
     });
   }
 
+  this._friendBtnBind(popup);
   // DM button
   const dmBtnEl = popup.querySelector('.profile-dm-btn');
   if (dmBtnEl) {

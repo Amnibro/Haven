@@ -336,6 +336,8 @@
       "error": "Error"
     },
     "messages": {
+      "delete_welcome": "Delete this welcome message",
+      "delete_welcome_confirm": "Delete this welcome message for everyone?",
       "edited": "(edited)",
       "edited_at": "Edited at {{date}}",
       "pinned": "Pinned message",
@@ -579,13 +581,16 @@
     "today_at": "Today at {{time}}",
     "yesterday_at": "Yesterday at {{time}}"
   },
+  "friends": { "title": "Friends", "close": "Close", "add": "Add friend", "remove": "Remove friend", "added": "Added to your friends", "removed": "Removed from your friends", "message": "Message", "online": "Online", "offline": "Offline", "empty": "No friends yet. Open someone's profile and pick Add friend.", "find_placeholder": "Login, display name or your nickname for them", "find_hint": "Message anyone on this server by name, even when the member list is hidden.", "not_found": "No one here goes by {{name}}", "slow_down": "Too many lookups. Try again in a minute." },
   "commands": {
     "play_usage": "Usage: /play <song name> or /play <url>",
     "gif_usage": "Usage: /gif <search query>",
     "time_usage": "Usage: /time 8pm, /time 20:30, /time 2026-09-06 20:30, /time tomorrow 9am, /time +2h. Add a letter for the style, e.g. /time 8pm R",
+    "timezone_usage": "Usage: /timezone 8pm, London, Tokyo, Vancouver (a time, then cities or zones)",
     "bot_command": "Bot command",
     "bot": "Bot",
     "args": {
+      "timezone": "<time>, city, city…",
       "optional_text": "[text]",
       "action": "<action>",
       "text": "<text>",
@@ -597,6 +602,7 @@
       "time": "<8pm | tomorrow 9am | +2h>"
     },
     "description": {
+      "timezone": "Show one time in several cities",
       "shrug": "Appends ¯\\_(ツ)_/¯",
       "tableflip": "Flip a table (╯°□°)╯︵ ┻━┻",
       "unflip": "Put the table back ┬─┬ ノ( ゜-゜ノ)",
@@ -1075,6 +1081,8 @@
     "private_conversation": "🔒 Private conversation",
     "gif_search_placeholder": "Search GIFs...",
     "powered_by_giphy": "Powered by GIPHY",
+    "inbox_reactions": "Reactions to you",
+    "inbox_mentions": "Mentions and replies",
     "search_results_one": "{{count}} result for \"{{query}}\"",
     "search_results_other": "{{count}} results for \"{{query}}\"",
     "search_no_results": "No results found",
@@ -1873,6 +1881,7 @@
         "normal": "Normal",
         "wide": "Wide"
       },
+      "text_align": { "title": "Text Alignment", "left": "Left", "justify": "Justify", "center": "Center", "right": "Right" },
       "spacing_hint": "Applies where you read and write messages.",
       "font": {
         "title": "Font",

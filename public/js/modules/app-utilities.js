@@ -895,6 +895,28 @@ _buildTimeToken(arg, now = new Date()) {
   const parsed = this._parseTimeExpression(arg, now);
   return parsed ? `<t:${parsed.seconds}:${parsed.style}>` : null;
 },
+_tzCityZone(name) {
+  const key = String(name || '').trim().toLowerCase().replace(/\s+/g, '_');
+  const alias = { nyc: 'America/New_York', boston: 'America/New_York', miami: 'America/New_York', atlanta: 'America/New_York', washington: 'America/New_York', la: 'America/Los_Angeles', sf: 'America/Los_Angeles', san_francisco: 'America/Los_Angeles', seattle: 'America/Los_Angeles', portland: 'America/Los_Angeles', las_vegas: 'America/Los_Angeles', dallas: 'America/Chicago', houston: 'America/Chicago', austin: 'America/Chicago', minneapolis: 'America/Chicago', montreal: 'America/Toronto', ottawa: 'America/Toronto', calgary: 'America/Edmonton', beijing: 'Asia/Shanghai', hong_kong: 'Asia/Hong_Kong', mumbai: 'Asia/Kolkata', delhi: 'Asia/Kolkata', new_delhi: 'Asia/Kolkata', bangalore: 'Asia/Kolkata', osaka: 'Asia/Tokyo', seoul: 'Asia/Seoul', manila: 'Asia/Manila', jakarta: 'Asia/Jakarta', dubai: 'Asia/Dubai', moscow: 'Europe/Moscow', rio: 'America/Sao_Paulo', rio_de_janeiro: 'America/Sao_Paulo', melbourne: 'Australia/Melbourne', perth: 'Australia/Perth', auckland: 'Pacific/Auckland', wellington: 'Pacific/Auckland', honolulu: 'Pacific/Honolulu', hawaii: 'Pacific/Honolulu', utc: 'UTC', gmt: 'UTC' };
+  if (!key) return null;
+  if (alias[key]) return alias[key];
+  const zones = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : [];
+  return zones.find(z => z.toLowerCase() === key) || zones.find(z => z.toLowerCase().split('/').pop() === key) || null;
+},
+_buildTimezoneText(arg, now = new Date()) {
+  const [when, ...rest] = String(arg || '').split(',').map(s => s.trim()).filter(Boolean);
+  const parsed = when ? this._parseTimeExpression(when, now) : null;
+  if (!parsed) return null;
+  let saved = [];
+  try { saved = JSON.parse(localStorage.getItem('haven_tz_cities') || '[]'); } catch { saved = []; }
+  const names = rest.length ? rest : (Array.isArray(saved) && saved.length ? saved : ['London', 'New York', 'Los Angeles', 'Tokyo']);
+  const cities = names.map(n => ({ n: n.replace(/\b\p{L}/gu, c => c.toUpperCase()), z: this._tzCityZone(n) })).filter(c => c.z);
+  if (!cities.length) return null;
+  if (rest.length) try { localStorage.setItem('haven_tz_cities', JSON.stringify(cities.map(c => c.n))); } catch {}
+  const at = new Date(parsed.seconds * 1000);
+  const fmt = z => new Intl.DateTimeFormat(undefined, { timeZone: z, weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(at);
+  return `<t:${parsed.seconds}:F>\n🌍 ${cities.map(c => `${c.n}: ${fmt(c.z)}`).join(' · ')}`;
+},
 
 // "1:05" for a voice-message-1m05s.weba name, "" for a voice message with
 // no length in its name, null for any other file (#5665).

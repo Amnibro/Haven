@@ -166,6 +166,14 @@ async _sendMessage() {
         this._hideSlashDropdown();
         return;
       }
+      if (cmd === 'timezone') {
+        const text = this._buildTimezoneText(arg);
+        if (!text) { this._showToast(t('commands.timezone_usage'), 'error'); }
+        else { input.value = text; input.style.height = 'auto'; input.dispatchEvent(new Event('input', { bubbles: true })); input.focus(); }
+        this._hideMentionDropdown();
+        this._hideSlashDropdown();
+        return;
+      }
       if (cmd === 'time') {
         // No argument opens the picker modal; the toast is kept for input
         // that was typed but could not be parsed.
@@ -1127,6 +1135,16 @@ _createMessageEl(msg, prevMsg) {
       el.append(link);
     });
     if (msg.persona_avatar) this._addWelcomeAvatar(el, msg.persona_avatar, msg);
+    if (Number.isInteger(msg.id) && msg.id > 0 && (msg.user_id === this.user?.id || this.user?.isAdmin || this._hasPerm?.('delete_message'))) {
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'welcome-delete-btn';
+      del.title = t('app.messages.delete_welcome');
+      del.setAttribute('aria-label', del.title);
+      del.textContent = '✕';
+      del.addEventListener('click', (e) => { e.stopPropagation(); if (confirm(t('app.messages.delete_welcome_confirm'))) this.socket.emit('delete-message', { messageId: msg.id, channelCode: this.currentChannel }); });
+      el.append(del);
+    }
     return el;
   }
   // A group DM's "invited" / "joined" / "left" line, drawn from ids.

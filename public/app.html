@@ -194,7 +194,7 @@
           </div>
           <div class="sidebar-split-handle" id="sidebar-split-handle" data-i18n-title="app.actions.drag_to_resize" title="Drag to resize"></div>
           <div class="sidebar-section dm-section-pane" id="dm-pane" data-haven-region="direct-messages">
-            <h5 class="section-label dm-section-label dm-toggle" id="dm-toggle-header" style="cursor:pointer;user-select:none"><span class="dm-toggle-arrow" id="dm-toggle-arrow">▾</span><span class="section-label-text" style="flex:1" data-i18n="app.sidebar.direct_messages">Direct Messages</span><span style="display:flex;align-items:center;gap:4px;position:relative;z-index:2"><span class="dm-unread-count" id="dm-unread-badge" style="display:none"></span><button class="icon-btn small" id="new-group-dm-btn" data-i18n-title="groups.new_group" title="New group DM" style="font-size:0.85rem;padding:2px 6px;opacity:0.6">👥</button><button class="icon-btn small" id="dm-sort-btn" data-i18n-title="channels.dm_sort" title="Sort DMs" aria-haspopup="menu" aria-expanded="false" style="font-size:0.85rem;padding:2px 6px;opacity:0.6">⇅</button><button class="icon-btn small" id="organize-dms-btn" data-i18n-title="app.actions.organize_dms" title="Organize DMs" style="font-size:0.85rem;padding:2px 6px;opacity:0.6">📋</button></span></h5>
+            <h5 class="section-label dm-section-label dm-toggle" id="dm-toggle-header" style="cursor:pointer;user-select:none"><span class="dm-toggle-arrow" id="dm-toggle-arrow">▾</span><span class="section-label-text" style="flex:1" data-i18n="app.sidebar.direct_messages">Direct Messages</span><span style="display:flex;align-items:center;gap:4px;position:relative;z-index:2"><span class="dm-unread-count" id="dm-unread-badge" style="display:none"></span><button class="icon-btn small" id="new-group-dm-btn" data-i18n-title="groups.new_group" title="New group DM" style="font-size:0.85rem;padding:2px 6px;opacity:0.6">👥</button><button class="icon-btn small" id="dm-sort-btn" data-i18n-title="channels.dm_sort" title="Sort DMs" aria-haspopup="menu" aria-expanded="false" style="font-size:0.85rem;padding:2px 6px;opacity:0.6">⇅</button><button class="icon-btn small" id="organize-dms-btn" data-i18n-title="app.actions.organize_dms" title="Organize DMs" style="font-size:0.85rem;padding:2px 6px;opacity:0.6">📋</button><button class="btn-icon dm-friends-btn" id="dm-friends-btn" type="button" title="Friends" data-i18n-title="friends.title" style="font-size:0.85rem;padding:2px 6px;opacity:0.6">👥</button></span></h5>
             <div class="dm-list-scroll" id="dm-list"></div>
           </div>
         </div>
@@ -1824,6 +1824,13 @@
               <span class="density-icon" aria-hidden="true" style="letter-spacing:0.2em">abc</span>
               <span class="density-label" data-i18n="settings.accessibility.letter_spacing.wide">Wide</span>
             </button>
+          </div>
+          <small class="settings-group-label" id="text-align-label" style="margin-top:10px">📐 <span data-i18n="settings.accessibility.text_align.title">Text Alignment</span></small>
+          <div class="density-picker" id="text-align-picker" role="group" aria-labelledby="text-align-label">
+            <button type="button" class="density-btn active" data-text-align="left"><span class="density-label" data-i18n="settings.accessibility.text_align.left">Left</span></button>
+            <button type="button" class="density-btn" data-text-align="justify"><span class="density-label" data-i18n="settings.accessibility.text_align.justify">Justify</span></button>
+            <button type="button" class="density-btn" data-text-align="center"><span class="density-label" data-i18n="settings.accessibility.text_align.center">Center</span></button>
+            <button type="button" class="density-btn" data-text-align="right"><span class="density-label" data-i18n="settings.accessibility.text_align.right">Right</span></button>
           </div>
           <small class="settings-hint" style="display:block" data-i18n="settings.accessibility.spacing_hint">Applies where you read and write messages.</small>
         </div>

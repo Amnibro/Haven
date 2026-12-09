@@ -1718,3 +1718,17 @@ select.cfn-select.cfn-input {
 
 .dm-empty { padding: 0.75rem 0.5rem; font-size: 0.75rem; color: var(--text-muted); text-align: center; }
 body.is-guest #dm-dock-btn { display: none !important; }
+.friends-modal { display: none; align-items: center; justify-content: center; }
+.friends-modal-box { width: min(440px, 94vw); max-height: 80vh; display: flex; flex-direction: column; gap: 10px; padding: 18px; }
+.friends-head { display: flex; align-items: center; justify-content: space-between; }
+.friends-head h3 { margin: 0; }
+.friends-find { display: flex; gap: 7px; }
+.friends-find-input { flex: 1; min-width: 0; }
+.friends-list { overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.friends-row { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 7px; background: var(--bg-tertiary); }
+.friends-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; font-weight: 600; }
+.friends-state { font-size: 0.8em; color: var(--text-muted); }
+.friends-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.friends-dot.on { background: var(--success, #3ba55d); }
+.friends-dot.off { border: 2px solid var(--text-muted); box-sizing: border-box; }
+.friends-empty { padding: 12px 4px; }

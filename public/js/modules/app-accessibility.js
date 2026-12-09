@@ -35,6 +35,7 @@ _setupAccessibility() {
 
   this._setupPicker('line-spacing-picker', 'haven-line-spacing', ['normal', 'relaxed', 'loose'], 'normal', 'lineSpacing', reapply);
   this._setupPicker('letter-spacing-picker', 'haven-letter-spacing', ['normal', 'wide'], 'normal', 'letterSpacing', reapply);
+  this._setupPicker('text-align-picker', 'haven-text-align', ['left', 'justify', 'center', 'right'], 'left', 'textAlign', reapply);
   this._setupPicker('reduce-motion-picker', 'haven-reduce-motion', ['system', 'on', 'off'], 'system', 'reduceMotion', reapply);
 
   const font = document.getElementById('readable-font-select');

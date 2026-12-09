@@ -85,6 +85,7 @@
   var A11Y_CHOICES = {
     lineSpacing: ['normal', 'relaxed', 'loose'],
     letterSpacing: ['normal', 'wide'],
+    textAlign: ['left', 'justify', 'center', 'right'],
     font: ['theme', 'system', 'hyperlegible', 'dyslexic'],
     motion: ['system', 'on', 'off'],
     emoji: ['system', 'twemoji']
@@ -99,6 +100,7 @@
       textSize: size ? Math.min(200, Math.max(80, size)) : 100,
       lineSpacing: _a11yPick(get('haven-line-spacing'), A11Y_CHOICES.lineSpacing),
       letterSpacing: _a11yPick(get('haven-letter-spacing'), A11Y_CHOICES.letterSpacing),
+      textAlign: _a11yPick(get('haven-text-align'), A11Y_CHOICES.textAlign),
       font: _a11yPick(get('haven-readable-font'), A11Y_CHOICES.font),
       emoji: _a11yPick(get('haven-emoji-style'), A11Y_CHOICES.emoji),
       highContrast: get('haven-contrast') === 'high',
@@ -117,6 +119,7 @@
     root.setAttribute('data-text-size', String(prefs.textSize));
     root.setAttribute('data-line-spacing', prefs.lineSpacing);
     root.setAttribute('data-letter-spacing', prefs.letterSpacing);
+    root.setAttribute('data-text-align', prefs.textAlign);
     root.setAttribute('data-readable-font', prefs.font);
     root.setAttribute('data-emoji-style', prefs.emoji);
     root.setAttribute('data-contrast', prefs.highContrast ? 'high' : 'normal');
