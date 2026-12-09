@@ -157,6 +157,12 @@ CREATE TABLE "calendar_rsvps" (
   PRIMARY KEY ("event_id", "user_id"),
   CHECK (status IN ('going', 'maybe', 'declined'))
 );
+CREATE TABLE "calendar_availability" (
+  "channel_id" BIGINT NOT NULL,
+  "user_id" BIGINT NOT NULL,
+  "slot" BIGINT NOT NULL,
+  PRIMARY KEY ("channel_id", "user_id", "slot")
+);
 
 CREATE TABLE "channel_members" (
   "channel_id" BIGINT,
@@ -724,6 +730,7 @@ CREATE TABLE "roles" (
   "link_channel_access" BIGINT NOT NULL DEFAULT 0,
   "icon" TEXT DEFAULT NULL,
   "max_upload_mb" BIGINT DEFAULT NULL,
+  "parent_role_id" BIGINT DEFAULT NULL,
   "transparent" BIGINT NOT NULL DEFAULT 0,
   "mentionable" BIGINT NOT NULL DEFAULT 1,
   "show_on_profile" BIGINT NOT NULL DEFAULT 1,
@@ -1421,3 +1428,7 @@ $$;
 
 CREATE TRIGGER messages_keep_protected BEFORE DELETE ON messages
 FOR EACH ROW EXECUTE FUNCTION keep_protected_message();
+ALTER TABLE "calendar_availability" ADD CONSTRAINT "calendar_availability_fk_0" FOREIGN KEY ("channel_id") REFERENCES "channels" ("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+ALTER TABLE "calendar_availability" ADD CONSTRAINT "calendar_availability_fk_1" FOREIGN KEY ("user_id") REFERENCES "users" ("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+CREATE INDEX idx_calendar_availability_slot ON calendar_availability(channel_id, slot);
+CREATE VIEW role_lineage AS WITH RECURSIVE l(role_id, ancestor_id, depth) AS (SELECT id, id, 0 FROM roles UNION SELECT l.role_id, r.parent_role_id, l.depth + 1 FROM l JOIN roles r ON r.id = l.ancestor_id WHERE r.parent_role_id IS NOT NULL AND l.depth < 7) SELECT DISTINCT role_id, ancestor_id FROM l;
