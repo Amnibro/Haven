@@ -1315,6 +1315,7 @@ function initDatabase() {
   // password_hash stays NULL for these accounts so the local login form can
   // never authenticate one.
   addColumn('users', 'oidc_subject', "TEXT DEFAULT NULL");
+  addColumn('users', 'ldap_dn', "TEXT DEFAULT NULL");
   addColumn('users', 'oidc_issuer', "TEXT DEFAULT NULL");
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_oidc ON users(oidc_issuer, oidc_subject) WHERE oidc_subject IS NOT NULL");
 

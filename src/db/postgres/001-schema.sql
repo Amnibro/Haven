@@ -114,6 +114,7 @@ CREATE TABLE "bot_commands" (
   "command" TEXT NOT NULL,
   "description" TEXT DEFAULT '',
   "subcommands_json" TEXT DEFAULT NULL,
+  "conversational" BIGINT NOT NULL DEFAULT 0,
   "created_at" TIMESTAMP(0) WITHOUT TIME ZONE DEFAULT date_trunc('second', CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
   PRIMARY KEY ("id")
 );
@@ -997,6 +998,7 @@ CREATE TABLE "users" (
   "pq_encrypted_key" TEXT DEFAULT NULL,
   "pq_key_salt" TEXT DEFAULT NULL,
   "oidc_subject" TEXT DEFAULT NULL,
+  "ldap_dn" TEXT DEFAULT NULL,
   "oidc_issuer" TEXT DEFAULT NULL,
   "password_version" BIGINT DEFAULT 1,
   "totp_secret" TEXT DEFAULT NULL,

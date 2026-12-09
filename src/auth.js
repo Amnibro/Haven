@@ -814,8 +814,19 @@ router.post('/login', authLimiter, async (req, res) => {
 
     const db = getDb();
     const asyncDb = getAsyncDb();
-    const user = await asyncDb.prepare(`SELECT * FROM users WHERE ${asyncDb.sql.caseInsensitiveEqual('username')}`).get(username);
-
+    let user = await asyncDb.prepare(`SELECT * FROM users WHERE ${asyncDb.sql.caseInsensitiveEqual('username')}`).get(username);
+    if (user && _pwBlocked(user.id, req.ip)) return res.status(429).json({ error: PW_BLOCKED_MSG });
+    const ldapWho = require('./ldap').isEnabled() && (!user || user.ldap_dn) && !(user && user.is_bot) ? await require('./ldap').authenticate(username, password).catch(err => { console.warn('[LDAP] sign-in check failed:', err.message); return null; }) : undefined;
+    if (ldapWho === null) { if (user) _notePwFail(user.id, req.ip); else await bcrypt.compare(password, _dummyHash()); return res.status(401).json({ error: 'Invalid credentials' }); }
+    if (ldapWho && !user) {
+      const result = db.prepare('INSERT INTO users (username, password_hash, is_admin, ldap_dn) VALUES (?, ?, 0, ?)').run(username, OIDC_NO_PASSWORD, ldapWho.dn);
+      provisionNewUser(db, result.lastInsertRowid, username, req.app.get('io'));
+      auditSignup(result.lastInsertRowid, username, { via: 'ldap' });
+      if (ldapWho.displayName) { try { const dn = require('./socketHandlers/helpers').normalizeDisplayName(ldapWho.displayName); if (dn && dn.value && !nameRefusal(db, dn.value)) db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(dn.value, result.lastInsertRowid); } catch { } }
+      user = db.prepare('SELECT * FROM users WHERE id = ?').get(result.lastInsertRowid);
+    }
+    let usedTemp = false, okWithOriginal = false;
+    if (!ldapWho) {
     if (!user) {
       // Spend the time a real check would, so how fast "invalid" comes back
       // does not tell which usernames exist.
@@ -844,8 +855,7 @@ router.post('/login', authLimiter, async (req, res) => {
     //   - cancelTempReset (server clears temp_password_hash + flag on success,
     //     silently cancelling the reset and preserving the user's E2E wrap
     //     key since their original password is still intact)
-    let usedTemp = false;
-    const okWithOriginal = valid;
+    okWithOriginal = valid;
     if (!valid && user.temp_password_hash) {
       try {
         usedTemp = await bcrypt.compare(password, user.temp_password_hash);
@@ -854,6 +864,7 @@ router.post('/login', authLimiter, async (req, res) => {
     if (!okWithOriginal && !usedTemp) {
       _notePwFail(user.id, req.ip);
       return res.status(401).json({ error: 'Invalid credentials' });
+    }
     }
     _clearPwFails(user.id, req.ip);
 
