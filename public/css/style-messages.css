@@ -1636,3 +1636,12 @@ html[lang="fa"] :is(input:not([type]), input[type="text"], input[type="search"],
 .report-cat { font-weight: 700; color: var(--danger, #e74c3c); }
 .report-snapshot { margin: 0; padding: 7px 10px; border-left: 3px solid var(--border); white-space: pre-wrap; word-break: break-word; max-height: 140px; overflow: auto; }
 .report-actions { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; }
+.botdir-list { display: flex; flex-direction: column; gap: 10px; overflow: auto; }
+.botdir-row { border: 1px solid var(--border); border-radius: 7px; padding: 10px; display: flex; flex-direction: column; gap: 7px; }
+.botdir-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.botdir-head .btn-sm { margin-left: auto; }
+.botdir-avatar { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; display: inline-flex; align-items: center; justify-content: center; }
+.botdir-cmds { margin: 0; padding-left: 21px; display: flex; flex-direction: column; gap: 3px; }
+.botdir-sub { margin: 7px 0 0; }
+.botdir-url { display: flex; gap: 7px; margin-top: 7px; }
+.botdir-url input { flex: 1; }

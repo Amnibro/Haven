@@ -90,6 +90,7 @@ const registerDmReceipts = require('./dmReceipts');
 const registerForumVotes = require('./forumVotes');
 const registerCalendar = require('./calendar');
 const registerReports = require('./reports');
+const registerBotCatalog = require('./botCatalog');
 const registerOverview = require('./overview');
 const registerBrackets = require('./brackets');
 const registerDocs = require('./docs');
@@ -269,6 +270,7 @@ function setupSocketHandlers(io, db, opts = {}) {
   // What a saved server setting sets off: live updates and follow-ups.
   const settingEffects = createSettingEffects({ io, automod, channelUsers, emitOnlineUsers, onReferrerPolicyChange, logAudit });
   // Live pushes to people whose roles or role permissions changed.
+  const roleActions = {};
   const roleRefresh = createRoleRefresh({ io, db, state, userHasPermission, getUserEffectiveLevel, getUserPermissions, getUserGlobalPermissions, getUserRoles, emitOnlineUsers, getEnrichedChannels, onRolesChanged: checkBotAuditStream });
 
   // ── Voice relay (Large Server Setup) ─────────────────────
@@ -1876,6 +1878,31 @@ function setupSocketHandlers(io, db, opts = {}) {
     }
   }
 
+  function postBotCommand(botCmd, cmd, arg, channelCode, author, extra = {}) {
+    if (!isSafeCallbackUrl(botCmd.callback_url)) { console.error(`Bot command ${cmd}: callback URL blocked by SSRF guard`); return false; }
+    const payload = JSON.stringify({ event: 'slash_command', command: cmd, args: arg || '', channelCode: channelCode || null, author, ...extra });
+    const headers = { 'Content-Type': 'application/json', 'User-Agent': 'Haven-Webhook/1.0' };
+    if (botCmd.callback_secret) headers['X-Haven-Signature'] = require('crypto').createHmac('sha256', botCmd.callback_secret).update(payload).digest('hex');
+    postWebhookCallback(botCmd.callback_url, payload, headers, { allowPrivateCallbacks: ALLOW_PRIVATE_CALLBACKS, timeoutMs: 10000 }).catch(err => console.error(`Bot command callback failed for ${cmd} → ${botCmd.callback_url}: ${err.message}`));
+    return true;
+  }
+  function fireConversationalCommands(channelId, channelCode, message) {
+    const words = String(message.content || '').trim().slice(0, 2000).split(/\s+/);
+    const named = /^@\S/.test(words[0] || '') ? words.shift().slice(1).toLowerCase() : null;
+    const cmd = (words.shift() || '').toLowerCase().replace(/[!?.,:;]+$/, '');
+    if (!/^[a-z0-9]{1,32}$/.test(cmd)) return;
+    let rows = [];
+    try {
+      rows = db.prepare(`SELECT bc.command, w.name AS bot_name, w.callback_url, w.callback_secret, w.created_by, c.id AS channel_id, c.is_dm, c.role_gate
+        FROM bot_commands bc JOIN webhooks w ON bc.webhook_id = w.id JOIN channels c ON c.id = w.channel_id
+        WHERE bc.command = ? AND bc.conversational = 1 AND w.channel_id = ? AND w.is_active = 1 AND w.callback_url IS NOT NULL`).all(cmd, channelId);
+    } catch (err) { console.error('Conversational command lookup error:', err.message); }
+    for (const b of rows) {
+      if (named && String(b.bot_name || '').replace(/\s+/g, '').toLowerCase() !== named) continue;
+      if (!creatorCanReachChannel(db, b.created_by, { id: b.channel_id, is_dm: b.is_dm, role_gate: b.role_gate })) continue;
+      postBotCommand(b, cmd, words.join(' '), channelCode, { id: message.user_id, username: message.username }, { conversational: true, messageId: message.id });
+    }
+  }
   function fireWebhookCallbacks(channelId, channelCode, message) {
     if (message && message.is_webhook) return;
     fireWebhookEvent(channelId, channelCode, 'message', {
@@ -1887,6 +1914,7 @@ function setupSocketHandlers(io, db, opts = {}) {
         timestamp: message.created_at
       }
     });
+    fireConversationalCommands(channelId, channelCode, message);
   }
 
 
@@ -2872,23 +2900,7 @@ function setupSocketHandlers(io, db, opts = {}) {
             return null;
           }
           // Fire command callback to the bot
-          const payload = JSON.stringify({
-            event: 'slash_command',
-            command: cmd,
-            args: arg || '',
-            channelCode: channelCode || null,
-            author: { id: socket.user.id, username: socket.user.displayName }
-          });
-          const headers = { 'Content-Type': 'application/json', 'User-Agent': 'Haven-Webhook/1.0' };
-          if (botCmd.callback_secret) {
-            headers['X-Haven-Signature'] = require('crypto').createHmac('sha256', botCmd.callback_secret).update(payload).digest('hex');
-          }
-          postWebhookCallback(botCmd.callback_url, payload, headers, {
-            allowPrivateCallbacks: ALLOW_PRIVATE_CALLBACKS,
-            timeoutMs: 10000
-          }).catch(err => {
-            console.error(`Bot command callback failed for /${cmd} → ${botCmd.callback_url}: ${err.message}`);
-          });
+          postBotCommand(botCmd, cmd, arg, channelCode, { id: socket.user.id, username: socket.user.displayName });
           return { botCommand: true };
         }
       } catch (err) {
@@ -2900,7 +2912,7 @@ function setupSocketHandlers(io, db, opts = {}) {
 
     // ── Build context for domain modules ──────────────────
     const ctx = {
-      io, db, state,
+      io, db, state, roleActions,
       // Permissions
       getChannelRoleChain, getUserEffectiveLevel,
       userHasPermission, getUserPermissions, getUserGlobalPermissions, getUserRoles, getUserHighestRole, getUserAllRoles,
@@ -2982,6 +2994,7 @@ function setupSocketHandlers(io, db, opts = {}) {
     registerForumVotes(socket, ctx);
     registerCalendar(socket, ctx);
     registerReports(socket, ctx);
+    registerBotCatalog(socket, ctx);
     registerLayoutVotes(socket, ctx);
     registerOverview(socket, ctx);
     registerBrackets(socket, ctx);
@@ -3132,7 +3145,7 @@ function setupSocketHandlers(io, db, opts = {}) {
 
   // Handed back so server.js can mount the account-linking HTTP routes against
   // the same engine instance the socket layer is using.
-  return { activity, state, userHasPermission, getUserEffectiveLevel, rotatePrivateCodesAfterRemoval, broadcastChannelLists, syncRoleGateMemberships, settingEffects, logAudit, roleGateAllows, refreshRoleHolders: roleRefresh.refreshRoleHolders, sendPushNotifications, messageLog };
+  return { roleActions, activity, state, userHasPermission, getUserEffectiveLevel, rotatePrivateCodesAfterRemoval, broadcastChannelLists, syncRoleGateMemberships, settingEffects, logAudit, roleGateAllows, refreshRoleHolders: roleRefresh.refreshRoleHolders, sendPushNotifications, messageLog };
 }
 
 module.exports = { setupSocketHandlers, sanitizeText, sanitizeSoundName, sanitizeBorderTransform, toReplyContext };

@@ -606,6 +606,7 @@
     },
     "description": {
       "rules": "Show this server's community policy",
+      "bots": "Show the bots on this server and their commands",
       "timezone": "Show one time in several cities",
       "shrug": "Appends ¯\\_(ツ)_/¯",
       "tableflip": "Flip a table (╯°□°)╯︵ ┻━┻",
@@ -5919,5 +5920,20 @@
     "policy_saved": "Community policy saved",
     "policy_none": "This server has not written a community policy yet.",
     "policy_starter": "Everyone is welcome here.\n\n1. No hate or discrimination. Do not attack or demean anyone for their race, ethnicity, nationality, religion, caste, sex, gender identity, sexual orientation, age, disability or serious illness. That covers slurs, jokes, symbols and \"just asking\" posts.\n2. No harassment. Do not target, threaten, stalk or pile on anyone, here or in DMs.\n3. No unwanted sexual content, and nothing sexual involving minors, ever.\n4. No threats or praise of violence.\n5. No spam, scams or posting other people's private information.\n\nTo report a message, hover it and press ⚑. Moderators read every report. Breaking these rules can get your messages removed, a timeout, or a ban. Serious threats may be passed to the police."
+  },
+  "bots": {
+    "title": "Bots",
+    "hint": "Bots in the channels you can see, and what you can ask them. Commands without a slash work when you start a message with that word.",
+    "empty": "No bots with commands in your channels yet.",
+    "conversational": "(no slash needed)",
+    "catalog": "Bot catalog",
+    "catalog_hint": "Address of a bot catalog (a JSON list of bots). Admins can add any bot from it to a channel.",
+    "catalog_none": "No bot catalog is set up on this server.",
+    "catalog_empty": "The catalog has no bots.",
+    "catalog_error": "The bot catalog could not be read.",
+    "add_here": "Add to this channel",
+    "added": "Bot added to this channel",
+    "token_title": "Bot token",
+    "token_hint": "This bot did not ask for its token automatically. Give this token to whoever runs the bot."
   }
 }

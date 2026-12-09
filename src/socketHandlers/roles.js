@@ -23,8 +23,8 @@ module.exports = function register(socket, ctx) {
 
   // A role color is a short hex code (#abc or #aabbcc); anything else is
   // stored as no color.
-  const reachableNonDm = (channelId) => {
-    const ch = reachableChannel(ctx, socket.user, channelId);
+  const reachableNonDm = (channelId, user = socket.user) => {
+    const ch = reachableChannel(ctx, user, channelId);
     return !!ch && !ch.is_dm;
   };
 
@@ -229,11 +229,11 @@ module.exports = function register(socket, ctx) {
   // (getUserEffectiveLevel reports 100 for one), never a peer or anyone
   // higher. The interface hid those people; the server did not check, so a
   // Mod could strip or reshape another Mod's or a higher staffer's roles.
-  function canActOnUser(targetId, channelId = null) {
-    if (socket.user.isAdmin) return true;
+  function canActOnUser(targetId, channelId = null, actor = socket.user) {
+    if (actor.isAdmin) return true;
     const t = db.prepare('SELECT is_admin FROM users WHERE id = ?').get(targetId);
     if (t && t.is_admin) return false;
-    return getUserEffectiveLevel(targetId, channelId) < getUserEffectiveLevel(socket.user.id, channelId);
+    return getUserEffectiveLevel(targetId, channelId) < getUserEffectiveLevel(actor.id, channelId);
   }
 
   // What makes a role safe to hand out for someone who is not the admin, or
@@ -1027,10 +1027,10 @@ module.exports = function register(socket, ctx) {
   });
 
   // ── Assign role ─────────────────────────────────────────
-  socket.on('assign-role', (data, callback) => {
+  const assignRole = (actor, data, callback) => {
     const cb = typeof callback === 'function' ? callback : () => {};
     if (!data || typeof data !== 'object') return cb({ error: 'Invalid request' });
-    if (!socket.user.isAdmin && !userHasPermission(socket.user.id, 'promote_user')) {
+    if (!actor.isAdmin && !userHasPermission(actor.id, 'promote_user')) {
       return cb({ error: 'You lack permission to assign roles' });
     }
 
@@ -1040,27 +1040,27 @@ module.exports = function register(socket, ctx) {
 
     // Only the admin may change their own roles. Their powers come from
     // is_admin, not roles, so this can't raise them; for anyone else it could.
-    if (userId === socket.user.id && !socket.user.isAdmin) {
+    if (userId === actor.id && !actor.isAdmin) {
       return cb({ error: 'You cannot modify your own roles' });
     }
 
     const role = db.prepare('SELECT * FROM roles WHERE id = ?').get(roleId);
     if (!role) return cb({ error: 'Role not found' });
 
-    if (!socket.user.isAdmin) {
-      const myLevel = getUserEffectiveLevel(socket.user.id);
+    if (!actor.isAdmin) {
+      const myLevel = getUserEffectiveLevel(actor.id);
       if (role.level >= myLevel) {
         return cb({ error: `You can only assign roles below your level (${myLevel})` });
       }
-      const refusal = roleGrantRefusal(roleId);
+      const refusal = roleGrantRefusal(roleId, actor.id);
       if (refusal) return cb({ error: refusal });
     }
 
     const channelId = isInt(data.channelId) ? data.channelId : null;
     // A channel-scoped change only in a channel the caller can reach, never a
     // DM, with one answer for every refusal so ids cannot be walked.
-    if (channelId !== null && !reachableNonDm(channelId)) return cb({ error: 'Channel not found' });
-    if (!canActOnUser(userId, channelId)) {
+    if (channelId !== null && !reachableNonDm(channelId, actor)) return cb({ error: 'Channel not found' });
+    if (!canActOnUser(userId, channelId, actor)) {
       return cb({ error: 'You can only change roles for people ranked below you' });
     }
 
@@ -1068,8 +1068,8 @@ module.exports = function register(socket, ctx) {
     if (data.customLevel !== undefined && data.customLevel !== null) {
       const cl = parseInt(data.customLevel);
       if (!isNaN(cl) && cl >= 1 && cl <= 99) {
-        if (!socket.user.isAdmin) {
-          const myLevel = getUserEffectiveLevel(socket.user.id);
+        if (!actor.isAdmin) {
+          const myLevel = getUserEffectiveLevel(actor.id);
           if (cl >= myLevel) {
             return cb({ error: `Custom level must be below your level (${myLevel})` });
           }
@@ -1091,7 +1091,7 @@ module.exports = function register(socket, ctx) {
       }
       db.prepare(
         'INSERT INTO user_roles (user_id, role_id, channel_id, granted_by, custom_level) VALUES (?, ?, ?, ?, ?)'
-      ).run(userId, roleId, channelId, socket.user.id, assignLevel !== role.level ? assignLevel : null);
+      ).run(userId, roleId, channelId, actor.id, assignLevel !== role.level ? assignLevel : null);
 
       if (data.customPerms && Array.isArray(data.customPerms)) {
         if (channelId) {
@@ -1107,18 +1107,18 @@ module.exports = function register(socket, ctx) {
         const adminOnlyPerms = ['transfer_admin', 'manage_roles', 'manage_server', 'delete_channel', 'view_all_channels'];
         // Server-wide permissions only: one held in a single channel is not
         // the caller's to hand out across the server.
-        const callerPermsSet = socket.user.isAdmin ? null : new Set(getUserGlobalPermissions(socket.user.id));
+        const callerPermsSet = actor.isAdmin ? null : new Set(getUserGlobalPermissions(actor.id));
         const customPerms = data.customPerms.filter(p => {
           if (typeof p !== 'string') return false;
           if (!VALID_ROLE_PERMS.includes(p)) return false;
-          if (socket.user.isAdmin) return true;
+          if (actor.isAdmin) return true;
           if (adminOnlyPerms.includes(p)) return false;
           return callerPermsSet.has('*') || callerPermsSet.has(p);
         });
         // Inherit any previously-held overrides we are not authorised to touch
         // (e.g. an admin-only perm previously granted by an admin) so a
         // non-admin promoter can't strip them.
-        if (!socket.user.isAdmin) {
+        if (!actor.isAdmin) {
           const existingHeld = rolePerms.filter(p => adminOnlyPerms.includes(p) || !callerPermsSet.has(p));
           for (const p of existingHeld) {
             if (!customPerms.includes(p)) customPerms.push(p);
@@ -1139,7 +1139,7 @@ module.exports = function register(socket, ctx) {
       cb({ success: true });
       try {
         const tgt = db.prepare('SELECT COALESCE(display_name, username) AS u FROM users WHERE id = ?').get(userId);
-        _audit({ actor: socket.user, action: 'role_assign',
+        _audit({ actor: actor, action: 'role_assign',
           target_type: 'user', target_id: userId, target_name: tgt ? tgt.u : null,
           details: { roleId, roleName: role.name, channelId, customLevel: assignLevel !== role.level ? assignLevel : null } });
       } catch (err) {
@@ -1150,13 +1150,15 @@ module.exports = function register(socket, ctx) {
       console.error('Assign role error:', err);
       cb({ error: 'Failed to assign role' });
     }
-  });
+  };
+  socket.on('assign-role', (data, callback) => assignRole(socket.user, data, callback));
+  if (ctx.roleActions) ctx.roleActions.assign = assignRole;
 
   // ── Revoke role ─────────────────────────────────────────
-  socket.on('revoke-role', (data, callback) => {
+  const revokeRole = (actor, data, callback) => {
     const cb = typeof callback === 'function' ? callback : () => {};
     if (!data || typeof data !== 'object') return cb({ error: 'Invalid request' });
-    if (!socket.user.isAdmin && !userHasPermission(socket.user.id, 'promote_user')) {
+    if (!actor.isAdmin && !userHasPermission(actor.id, 'promote_user')) {
       return cb({ error: 'You lack permission to revoke roles' });
     }
 
@@ -1166,14 +1168,14 @@ module.exports = function register(socket, ctx) {
 
     // Only the admin may change their own roles. Their powers come from
     // is_admin, not roles, so this can't raise them; for anyone else it could.
-    if (userId === socket.user.id && !socket.user.isAdmin) {
+    if (userId === actor.id && !actor.isAdmin) {
       return cb({ error: 'You cannot modify your own roles' });
     }
 
-    if (!socket.user.isAdmin) {
+    if (!actor.isAdmin) {
       const role = db.prepare('SELECT * FROM roles WHERE id = ?').get(roleId);
       if (role) {
-        const myLevel = getUserEffectiveLevel(socket.user.id);
+        const myLevel = getUserEffectiveLevel(actor.id);
         if (role.level >= myLevel) {
           return cb({ error: `You can only revoke roles below your level (${myLevel})` });
         }
@@ -1183,8 +1185,8 @@ module.exports = function register(socket, ctx) {
     const channelId = isInt(data.channelId) ? data.channelId : null;
     // A channel-scoped change only in a channel the caller can reach, never a
     // DM, with one answer for every refusal so ids cannot be walked.
-    if (channelId !== null && !reachableNonDm(channelId)) return cb({ error: 'Channel not found' });
-    if (!canActOnUser(userId, channelId)) {
+    if (channelId !== null && !reachableNonDm(channelId, actor)) return cb({ error: 'Channel not found' });
+    if (!canActOnUser(userId, channelId, actor)) {
       return cb({ error: 'You can only change roles for people ranked below you' });
     }
 
@@ -1205,7 +1207,7 @@ module.exports = function register(socket, ctx) {
 
     try {
       const r = db.prepare('SELECT name FROM roles WHERE id = ?').get(roleId);
-      _audit({ actor: socket.user, action: 'role_revoke',
+      _audit({ actor: actor, action: 'role_revoke',
         target_type: 'user', target_id: userId, target_name: target ? target.username : null,
         details: { roleId, roleName: r ? r.name : null, channelId } });
     } catch (err) {
@@ -1215,7 +1217,9 @@ module.exports = function register(socket, ctx) {
 
     refreshUserRoles(userId);
     syncSeeAllMemberships(userId);
-  });
+  };
+  socket.on('revoke-role', (data, callback) => revokeRole(socket.user, data, callback));
+  if (ctx.roleActions) ctx.roleActions.revoke = revokeRole;
 
   // ── Role channel access ─────────────────────────────────
   socket.on('update-role-channel-access', (data, callback) => {

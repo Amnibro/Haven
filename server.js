@@ -2904,12 +2904,34 @@ app.post('/api/webhooks/:token/moderation/unmute', webhookLimiter, express.json(
 });
 
 // GET /api/webhooks/:token/commands: list registered commands
+function botRoleRequest(req, res, action) {
+  const webhook = requireModBot(req, res); if (!webhook) return;
+  const db = require('./src/database').getDb();
+  const { userId, roleId, roleName, channelCode } = req.body || {};
+  if (!Number.isInteger(userId)) return res.status(400).json({ error: 'userId required (integer)' });
+  const role = Number.isInteger(roleId) ? db.prepare('SELECT id FROM roles WHERE id = ?').get(roleId) : typeof roleName === 'string' ? db.prepare('SELECT id FROM roles WHERE name = ? COLLATE NOCASE ORDER BY level ASC LIMIT 1').get(roleName.trim()) : null;
+  if (!role) return res.status(404).json({ error: 'Role not found' });
+  const channel = typeof channelCode === 'string' && channelCode ? db.prepare('SELECT id FROM channels WHERE code = ? AND is_dm = 0').get(channelCode) : null;
+  if (channelCode && !channel) return res.status(404).json({ error: 'Channel not found' });
+  const botAuth = botModAuth(webhook, 'promote_user', channel ? channel.id : null);
+  if (!botAuth) return res.status(403).json({ error: BOT_MOD_DENIED });
+  const run = socketRuntime?.roleActions?.[action];
+  if (!run) return res.status(503).json({ error: 'Haven is still starting; try again in a moment' });
+  run({ ...botAuth.user, isAdmin: botAuth.isAdmin }, { userId, roleId: role.id, channelId: channel ? channel.id : null }, (out) => out && out.error ? res.status(403).json({ error: out.error }) : res.json({ success: true, roleId: role.id }));
+}
+app.get('/api/webhooks/:token/roles', webhookLimiter, (req, res) => {
+  const webhook = requireModBot(req, res); if (!webhook) return;
+  const db = require('./src/database').getDb();
+  res.json({ roles: db.prepare('SELECT id, name, level, color, scope FROM roles ORDER BY level DESC').all() });
+});
+app.post('/api/webhooks/:token/roles/assign', webhookLimiter, express.json({ limit: '16kb' }), (req, res) => botRoleRequest(req, res, 'assign'));
+app.post('/api/webhooks/:token/roles/remove', webhookLimiter, express.json({ limit: '16kb' }), (req, res) => botRoleRequest(req, res, 'revoke'));
 app.get('/api/webhooks/:token/commands', webhookLimiter, (req, res) => {
   const webhook = getWebhookByToken(req.params.token);
   if (!webhook) return res.status(404).json({ error: 'Webhook not found or inactive' });
 
   const { getDb } = require('./src/database');
-  const rows = getDb().prepare('SELECT id, command, description, subcommands_json FROM bot_commands WHERE webhook_id = ?').all(webhook.id);
+  const rows = getDb().prepare('SELECT id, command, description, subcommands_json, conversational FROM bot_commands WHERE webhook_id = ?').all(webhook.id);
   const commands = rows.map(r => {
     let subcommands = [];
     if (r.subcommands_json) {
@@ -2922,7 +2944,8 @@ app.get('/api/webhooks/:token/commands', webhookLimiter, (req, res) => {
       id: r.id,
       command: r.command,
       description: r.description,
-      subcommands
+      subcommands,
+      conversational: !!r.conversational
     };
   });
   res.json({ commands });
@@ -2934,7 +2957,7 @@ app.post('/api/webhooks/:token/commands', webhookLimiter, express.json({ limit: 
   if (!webhook) return res.status(404).json({ error: 'Webhook not found or inactive' });
   if (!webhook.callback_url) return res.status(400).json({ error: 'Webhook must have a callback_url to register commands' });
 
-  const { command, description, subcommands } = req.body;
+  const { command, description, subcommands, conversational } = req.body;
   if (!command || typeof command !== 'string') return res.status(400).json({ error: 'command required (string)' });
 
   const cmd = command.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 32);
@@ -2970,8 +2993,8 @@ app.post('/api/webhooks/:token/commands', webhookLimiter, express.json({ limit: 
 
   const { getDb } = require('./src/database');
   try {
-    getDb().prepare('INSERT OR REPLACE INTO bot_commands (webhook_id, command, description, subcommands_json) VALUES (?, ?, ?, ?)').run(webhook.id, cmd, desc, subcommandsJson);
-    res.json({ success: true, command: cmd, description: desc, subcommands: cleanSubs });
+    getDb().prepare('INSERT OR REPLACE INTO bot_commands (webhook_id, command, description, subcommands_json, conversational) VALUES (?, ?, ?, ?, ?)').run(webhook.id, cmd, desc, subcommandsJson, conversational === true ? 1 : 0);
+    res.json({ success: true, command: cmd, description: desc, subcommands: cleanSubs, conversational: conversational === true });
   } catch (err) {
     res.status(500).json({ error: 'Failed to register command' });
   }
@@ -3001,7 +3024,7 @@ app.get('/api/bot-commands', (req, res) => {
   const { getDb } = require('./src/database');
   const isAdmin = verifyAdminFromDb(user);
   const rows = getDb().prepare(`
-    SELECT bc.command, bc.description, bc.subcommands_json, w.name as bot_name, c.code as channel_code, c.id AS channel_id, c.role_gate
+    SELECT bc.command, bc.description, bc.subcommands_json, bc.conversational, w.name as bot_name, w.avatar_url AS bot_avatar, c.name AS channel_name, c.code as channel_code, c.id AS channel_id, c.role_gate
     FROM bot_commands bc
     JOIN webhooks w ON bc.webhook_id = w.id
     JOIN channels c ON c.id = w.channel_id
@@ -3036,6 +3059,9 @@ app.get('/api/bot-commands', (req, res) => {
       command: row.command,
       description: row.description || '',
       bot_name: row.bot_name || 'Bot',
+      bot_avatar: row.bot_avatar || null,
+      channel_name: row.channel_name || null,
+      conversational: !!row.conversational,
       channel_code: row.channel_code || null
     });
   }

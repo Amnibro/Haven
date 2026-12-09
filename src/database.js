@@ -1590,6 +1590,7 @@ function initDatabase() {
   `);
 
   addColumn('bot_commands', 'subcommands_json', 'TEXT DEFAULT NULL');
+  addColumn('bot_commands', 'conversational', 'INTEGER NOT NULL DEFAULT 0');
 
   // ── Migration: per-role upload cap ──────────────────────
   // NULL means the role says nothing and the server-wide max_upload_mb applies.
