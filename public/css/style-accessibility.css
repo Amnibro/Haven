@@ -274,3 +274,9 @@ html.lite-mode :is(.lp-image, .lp-avatar, .lp-play, .link-preview-gallery) {
 }
 .a11y-reset-btn:hover { color: var(--text-primary); border-color: var(--accent); }
 .a11y-reset-btn:disabled { opacity: 0.5; cursor: default; }
+:root:is([data-text-align="justify"], [data-text-align="center"], [data-text-align="right"]) :is(.message-content, .thread-msg-content, .thread-topic-body, .forum-topic-snippet) {
+  text-align: var(--a11y-text-align) !important;
+}
+:root[data-text-align="justify"] { --a11y-text-align: justify; }
+:root[data-text-align="center"] { --a11y-text-align: center; }
+:root[data-text-align="right"] { --a11y-text-align: right; }

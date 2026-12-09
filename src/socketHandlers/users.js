@@ -9,7 +9,7 @@ const { saveFcmToken } = require('../fcm');
 const { claimPushDevice } = require('../pushDevices');
 const { nameRefusal } = require('../blockedNames');
 const profile = require('../db/userProfiles');
-const { savePreference } = require('../db/userPreferences');
+const { savePreference, deletePreference } = require('../db/userPreferences');
 const { parseStatus, updateStatus } = require('./profileStatus');
 const registerProfiles = require('./profiles');
 const registerPreferences = require('./preferences');
@@ -74,21 +74,43 @@ module.exports = function register(socket, ctx) {
     isOthersLoginName(data) ? socket.emit('error-msg', 'That display name is already taken on this server') : handler(data)
   )));
   // A guest has no account to recover, so the recovery-codes notice stays off.
-  // DMs above channels in the sidebar ('dms_first') is saved here, as 'on' or
-  // 'off'; every other preference goes to the shared handler.
+  // DMs above channels in the sidebar ('dms_first', as 'on' or 'off') and the
+  // friends list ('friends', a JSON list of user ids) are saved here; every
+  // other preference goes to the shared handler.
+  const cleanOwnPreference = {
+    dms_first: (value) => (value === 'on' || value === 'off' ? value : null),
+    friends(value) {
+      if (value.length > 4000) return null;
+      let ids;
+      try { ids = JSON.parse(value); } catch { return null; } // not JSON: refused
+      if (!Array.isArray(ids)) return null;
+      return JSON.stringify([...new Set(ids.filter(n => Number.isInteger(n) && n > 0 && n !== socket.user.id))].slice(0, 300));
+    },
+  };
   const preferenceGuards = {
     'get-recovery-notice-state': (handler) => () => (
       socket.user.isGuest ? socket.emit('recovery-notice-state', { show: false }) : handler()
     ),
     'set-preference': (handler) => (data) => {
-      if (typeof data?.key !== 'string' || data.key.trim() !== 'dms_first') return handler(data);
-      const value = typeof data.value === 'string' ? data.value.trim() : '';
-      if (value !== 'on' && value !== 'off') return;
+      const key = typeof data?.key === 'string' ? data.key.trim() : '';
+      if (!Object.hasOwn(cleanOwnPreference, key)) return handler(data);
+      const value = cleanOwnPreference[key](typeof data.value === 'string' ? data.value.trim() : '');
+      if (!value) return;
       try {
-        savePreference(db, socket.user.id, 'dms_first', value);
-        socket.emit('preference-saved', { key: 'dms_first', value });
+        savePreference(db, socket.user.id, key, value);
+        socket.emit('preference-saved', { key, value });
       } catch (err) {
         console.error('set-preference error:', err);
+        socket.emit('error-msg', 'Could not save that preference');
+      }
+    },
+    'delete-preference': (handler) => (data) => {
+      if (typeof data?.key !== 'string' || data.key.trim() !== 'friends') return handler(data);
+      try {
+        deletePreference(db, socket.user.id, 'friends');
+        socket.emit('preference-deleted', { key: 'friends' });
+      } catch (err) {
+        console.error('delete-preference error:', err);
         socket.emit('error-msg', 'Could not save that preference');
       }
     },
@@ -447,6 +469,21 @@ module.exports = function register(socket, ctx) {
       console.error('Store PQ backup error:', err);
       socket.emit('error-msg', 'Failed to store post-quantum key backup');
     }
+  });
+
+  // ── Find a member by name ───────────────────────────────
+  let findUserAt = [];
+  socket.on('find-user', (data, ack) => {
+    if (typeof ack !== 'function') return;
+    const now = Date.now();
+    findUserAt = findUserAt.filter(t => now - t < 60000);
+    if (findUserAt.length >= 20) return ack({ error: 'rate' });
+    findUserAt.push(now);
+    const name = typeof data?.name === 'string' ? data.name.trim().replace(/^@/, '').slice(0, 64) : '';
+    if (!name) return ack(null);
+    const row = db.prepare("SELECT id, username, display_name, avatar FROM users WHERE COALESCE(is_bot, 0) = 0 AND (username = ? COLLATE NOCASE OR display_name = ? COLLATE NOCASE) ORDER BY (username = ? COLLATE NOCASE) DESC LIMIT 1").get(name, name, name)
+      || db.prepare('SELECT u.id, u.username, u.display_name, u.avatar FROM user_nicknames n JOIN users u ON u.id = n.target_id WHERE n.owner_id = ? AND n.nickname = ? COLLATE NOCASE LIMIT 1').get(socket.user.id, name);
+    ack(row && row.id !== socket.user.id ? { id: row.id, username: row.username, displayName: row.display_name || row.username, avatar: row.avatar || null } : null);
   });
 
   // ── Rich presence: linked accounts ──────────────────────

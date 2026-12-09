@@ -134,6 +134,7 @@ import BadgeMethods from './modules/app-badges.js?v=4.24.15';
 import SilentMethods from './modules/app-silent.js?v=4.24.32';
 import ReplyPingMethods from './modules/app-reply-ping.js?v=4.29.61';
 import MentionsMethods from './modules/app-mentions.js?v=4.33.7918';
+import FriendsMethods from './modules/app-friends.js?v=4.33.1';
 import SettingsPageMethods from './modules/app-settings-pages.js?v=4.32.7803';
 import EmojiChooseMethods from './modules/app-emoji-choose.js?v=4.31.7317';
 import { startGlyphIcons } from './modules/glyph-icons.js?v=4.27.36';
@@ -219,6 +220,7 @@ class HavenApp {
       { cmd: 'poll',       args: t('commands.args.optional_question'), desc: t('commands.description.poll') },
       { cmd: 'schedule',   args: t('commands.args.optional_text'),     desc: t('commands.description.schedule') },
       { cmd: 'time',       args: t('commands.args.time'),              desc: t('commands.description.time') },
+      { cmd: 'timezone',   args: t('commands.args.timezone'),          desc: t('commands.description.timezone') },
     ];
 
     // Load bot-registered slash commands for autocomplete
@@ -584,6 +586,7 @@ class HavenApp {
     if (loginEl) loginEl.textContent = `@${this.user.username}`;
     this._renderUserBarAvatar();
     this._mentionsInit();
+    this._friendsInit();
 
     if (this.user.isAdmin || this._hasGlobalPerm('create_channel')) {
       document.getElementById('admin-controls').style.display = 'block';
@@ -778,6 +781,7 @@ Object.assign(HavenApp.prototype,
   SettingsPageMethods,
   ChannelTypeMethods,
   MentionsMethods,
+  FriendsMethods,
 );
 
 // ── Boot ───────────────────────────────────────────────

@@ -639,16 +639,17 @@ _searchRenderPanel() {
     if (st.filters.before) tags.push(`<span class="search-filter-tag">before:${this._escapeHtml(st.filters.before)}</span>`);
     if (st.filters.during) tags.push(`<span class="search-filter-tag">during:${this._escapeHtml(st.filters.during)}</span>`);
     if (st.filters.tag)    tags.push(`<span class="search-filter-tag">tag:${this._escapeHtml(st.filters.tag)}</span>`);
-    if (st.filters.mentions) tags.push('<span class="search-filter-tag">mentions:me</span>');
+    if (st.filters.mentions || st.filters.reactions) { const kind = st.filters.mentions ? 'mentions' : 'reactions', other = kind === 'mentions' ? 'reactions' : 'mentions'; tags.push(`<span class="search-filter-tag">${kind}:me</span>`, `<button type="button" class="search-filter-tag inbox-switch" data-inbox="${other}">${other === 'reactions' ? t('header.inbox_reactions') : t('header.inbox_mentions')}</button>`); }
     if (tags.length) filterInfo = `<div class="search-filter-tags">${tags.join(' ')}</div>`;
   }
   const localTag = st.isDM ? ` <span class="search-filter-tag">${t('header.search_dm_local_tag')}</span>` : '';
   count.innerHTML = `${t(total === 1 ? 'header.search_results_one' : 'header.search_results_other', { count: total, query: qHtml })}${localTag}${filterInfo}`;
+  count.querySelector('.inbox-switch')?.addEventListener('click', e => this._mentionsOpen(e.currentTarget.dataset.inbox));
 
   // Highlight the plain text (all filter tokens stripped).
   const highlightQuery = (st.query || '')
     .replace(/\btag:"[^"]*"/gi, '')
-    .replace(/\b(?:from|in|has|pinned|before|after|during|tag|mentions):\S+/gi, '')
+    .replace(/\b(?:from|in|has|pinned|before|after|during|tag|mentions|reactions):\S+/gi, '')
     .trim();
 
   list.innerHTML = total === 0
