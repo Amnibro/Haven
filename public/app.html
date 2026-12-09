@@ -4782,8 +4782,10 @@
         <label class="btn-sm" style="cursor:pointer;display:inline-block" data-i18n-title="modals.emoji_mgmt.bulk_title" title="Select multiple images (names auto-generated from filenames)">
           📦 <span data-i18n="modals.emoji_mgmt.bulk_upload">Bulk Upload</span>
           <input type="file" id="emoji-bulk-input" accept="image/png,image/gif,image/webp,image/jpeg" multiple style="display:none">
+          <input type="file" id="emoji-pack-input" accept="application/json,.havenpack,.json" style="display:none">
         </label>
       </div>
+      <div class="emoji-pack-row"><button type="button" class="btn-sm" id="emoji-pack-export">⬇ <span data-i18n="packs.export">Export emoji and sound pack</span></button><button type="button" class="btn-sm" id="emoji-pack-import">⬆ <span data-i18n="packs.import">Import a pack</span></button><small class="settings-hint" data-i18n="packs.hint">Share this server's emojis and soundboard with another Haven server as one file.</small></div>
       <div id="emoji-crop-preview-row" style="display:none;align-items:center;gap:10px;margin-top:8px;padding:8px;background:var(--bg-tertiary);border-radius:var(--radius-sm)">
         <img id="emoji-crop-thumb" src="" alt="" style="width:32px;height:32px;border-radius:4px;object-fit:cover;border:1px solid var(--border)">
         <span class="settings-hint" style="flex:1" data-i18n="modals.emoji_mgmt.crop_applied">Crop applied, ready to upload</span>

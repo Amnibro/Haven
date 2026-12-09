@@ -139,6 +139,7 @@ import SidebarTabsMethods from './modules/app-sidebar-tabs.js?v=4.33.1';
 import FriendsMethods from './modules/app-friends.js?v=4.33.1';
 import ReportsMethods from './modules/app-reports.js?v=4.33.1';
 import BotDirectoryMethods from './modules/app-bot-directory.js?v=4.33.1';
+import EmojiPackMethods from './modules/app-emoji-packs.js?v=4.33.1';
 import SettingsPageMethods from './modules/app-settings-pages.js?v=4.32.7803';
 import EmojiChooseMethods from './modules/app-emoji-choose.js?v=4.31.7317';
 import { startGlyphIcons } from './modules/glyph-icons.js?v=4.27.36';
@@ -595,6 +596,7 @@ class HavenApp {
     this._friendsInit();
     this._reportsInit();
     this._botDirInit();
+    this._emojiPackInit();
     this._sidebarTabsInit();
 
     if (this.user.isAdmin || this._hasGlobalPerm('create_channel')) {
@@ -794,6 +796,7 @@ Object.assign(HavenApp.prototype,
   FriendsMethods,
   ReportsMethods,
   BotDirectoryMethods,
+  EmojiPackMethods,
   SidebarTabsMethods,
 );
 

@@ -1645,3 +1645,4 @@ html[lang="fa"] :is(input:not([type]), input[type="text"], input[type="search"],
 .botdir-sub { margin: 7px 0 0; }
 .botdir-url { display: flex; gap: 7px; margin-top: 7px; }
 .botdir-url input { flex: 1; }
+.emoji-pack-row { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; margin-top: 7px; }
