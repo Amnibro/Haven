@@ -89,6 +89,7 @@ const registerThreadReadState = require('./threadReadState');
 const registerDmReceipts = require('./dmReceipts');
 const registerForumVotes = require('./forumVotes');
 const registerCalendar = require('./calendar');
+const registerReports = require('./reports');
 const registerOverview = require('./overview');
 const registerBrackets = require('./brackets');
 const registerDocs = require('./docs');
@@ -2980,6 +2981,7 @@ function setupSocketHandlers(io, db, opts = {}) {
     registerDmReceipts(socket, ctx);
     registerForumVotes(socket, ctx);
     registerCalendar(socket, ctx);
+    registerReports(socket, ctx);
     registerLayoutVotes(socket, ctx);
     registerOverview(socket, ctx);
     registerBrackets(socket, ctx);

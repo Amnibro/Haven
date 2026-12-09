@@ -1081,6 +1081,7 @@ function initDatabase() {
   require('./ferryReplies').ensureSchema(db);
   // Discord reactions on bridged messages (src/ferryReactions.js).
   require('./ferryReactions').ensureSchema(db);
+  require('./messageReports').ensureSchema(db);
 
   // ── Migration: Ferry forum posts ────────────────────────
   // Which Haven forum topic is which Discord forum post, so replies keep
