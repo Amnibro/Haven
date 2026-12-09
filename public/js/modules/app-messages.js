@@ -166,6 +166,13 @@ async _sendMessage() {
         this._hideSlashDropdown();
         return;
       }
+      if (cmd === 'rules') {
+        input.value = '';
+        this._reportsShowPolicy();
+        this._hideMentionDropdown();
+        this._hideSlashDropdown();
+        return;
+      }
       if (cmd === 'timezone') {
         const text = this._buildTimezoneText(arg);
         if (!text) { this._showToast(t('commands.timezone_usage'), 'error'); }
@@ -1273,9 +1280,10 @@ _createMessageEl(msg, prevMsg) {
   if (canDelete) {
     toolbarActions.push({ key: 'delete', html: `<button data-action="delete" title="${t('msg_toolbar.delete')}">${iDelete}</button>` });
   }
+  if (!isDmContext && msg.user_id !== this.user.id) toolbarActions.push({ key: 'report', html: `<button data-action="report" title="${t('reports.report')}">⚑</button>` });
 
   // Settings > Appearance lists the same keys for reordering (app-appearance.js).
-  const defaultToolbarOrder = ['react', 'reply', 'quote', 'thread', 'copy-link', 'pin', 'archive', 'nsfw', 'edit', 'delete'];
+  const defaultToolbarOrder = ['react', 'reply', 'quote', 'thread', 'copy-link', 'pin', 'archive', 'nsfw', 'edit', 'delete', 'report'];
   let savedToolbarOrder = [];
   try {
     savedToolbarOrder = JSON.parse(localStorage.getItem('haven-toolbar-order') || '[]');

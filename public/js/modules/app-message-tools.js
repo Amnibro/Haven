@@ -461,6 +461,8 @@ _showMessageContextMenu(e, msgEl) {
       }
     } else if (action === 'copy-link') {
       this._copyChannelLink(this.currentChannel, msgId);
+    } else if (action === 'report') {
+      this._reportMessage(msgId);
     } else if (action === 'pin') {
       if (await this._showConfirmModal(t('confirm.pin_message'), '')) {
         this.socket.emit('pin-message', { messageId: msgId });
