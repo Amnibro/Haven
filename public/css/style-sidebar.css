@@ -1732,3 +1732,15 @@ body.is-guest #dm-dock-btn { display: none !important; }
 .friends-dot.on { background: var(--success, #3ba55d); }
 .friends-dot.off { border: 2px solid var(--text-muted); box-sizing: border-box; }
 .friends-empty { padding: 12px 4px; }
+.sidebar-tabs-strip { display: flex; align-items: center; gap: 4px; padding: 7px 8px 4px; }
+.sidebar-tabs-strip[hidden] { display: none; }
+.sidebar-tabs-strip [data-stab] { flex: 1; position: relative; border: none; border-radius: 7px; padding: 6px 7px; background: var(--bg-tertiary); color: var(--text-secondary); font-weight: 700; cursor: pointer; }
+.sidebar-tabs-strip [data-stab].active { background: var(--accent); color: var(--accent-text, #fff); }
+.sidebar-tabs-strip .stab-dot { position: absolute; top: 4px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--danger, #ed4245); }
+.sidebar-tabs-strip .stab-add { border: none; border-radius: 7px; padding: 6px 10px; background: var(--bg-tertiary); color: var(--text-primary); cursor: pointer; font-weight: 800; }
+html.sidebar-tabs-add .sidebar-tabs-strip .stab-add { background: var(--accent); color: var(--accent-text, #fff); }
+html.sidebar-tabs:not(.sidebar-tabs-add) :is(#join-section-toggle, #join-section-body, #create-section-toggle, #create-section-body) { display: none !important; }
+html.sidebar-tabs :is(#channels-toggle, #dm-toggle-header .dm-toggle-arrow, #sidebar-split-handle) { display: none !important; }
+html.sidebar-tabs[data-stab="channels"] #dm-pane, html.sidebar-tabs[data-stab="dms"] #channels-pane { display: none !important; }
+html.sidebar-tabs #sidebar-split > .sidebar-section { flex: 1 1 auto !important; height: auto !important; max-height: none !important; }
+html.sidebar-tabs #dm-list, html.sidebar-tabs #channel-list { display: block !important; }

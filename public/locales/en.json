@@ -195,6 +195,9 @@
   "app": {
     "brand": "HAVEN",
     "sidebar": {
+      "tab_channels": "Channels",
+      "tab_dms": "DMs",
+      "tab_add": "Join or create a channel",
       "servers": "Servers",
       "join_channel": "Join a Channel",
       "join_placeholder": "Enter code...",
@@ -1800,6 +1803,8 @@
       "title": "Layout",
       "dms_first": "Direct messages above channels",
       "dms_first_hint": "Show your direct messages first in the sidebar, with the server's channels below them. Saved on your account.",
+      "sidebar_tabs": "Channels and DMs as tabs",
+      "sidebar_tabs_hint": "Shows channels or DMs one at a time under two tabs, with Join and Create behind the ＋ button, so the list gets the whole sidebar. Saved per browser.",
       "server_bar_bottom": "Server bar along the bottom",
       "server_bar_bottom_hint": "Moves your servers to a strip under the chat, the way Guilded did. Pair it with Pages below for one channel section at a time. Saved per browser.",
       "categories": {
