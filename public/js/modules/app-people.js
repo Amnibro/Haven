@@ -407,7 +407,7 @@ _saveRename() {
   if (!newName || [...newName].length < 2) {
     return this._showToast(t('toasts.display_name_too_short'), 'error');
   }
-  if (!/^[\p{L}\p{N}\p{M}_ ]+$/u.test(newName)) {
+  if (!/^[\p{L}\p{N}\p{M}_ \p{Extended_Pictographic}\p{Emoji_Modifier}\u200d\ufe0f\u20e3\u{1F1E6}-\u{1F1FF}]+$/u.test(newName) || !/[\p{L}\p{N}\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}]/u.test(newName)) {
     return this._showToast(t('toasts.display_name_invalid_chars'), 'error');
   }
   if (/\p{M}{4,}/u.test(newName)) {

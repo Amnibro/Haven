@@ -93,7 +93,8 @@ function isValidUploadPath(value) {
 //     something nobody can see, and nobody can flip the sidebar to RTL.
 // Homoglyphs remain possible (Cyrillic "а" reads as Latin "a"). No charset
 // fixes that; the automod deny-list is what reserves names like "Admin".
-const DISPLAY_NAME_ALLOWED = /^[\p{L}\p{N}\p{M}_ ]+$/u;
+const DISPLAY_NAME_ALLOWED = /^[\p{L}\p{N}\p{M}_ \p{Extended_Pictographic}\p{Emoji_Modifier}\u200d\ufe0f\u20e3\u{1F1E6}-\u{1F1FF}]+$/u;
+const DISPLAY_NAME_VISIBLE = /[\p{L}\p{N}\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}]/u;
 
 // Vietnamese and several Indic scripts legitimately stack marks on one base.
 // Past three in a row it is Zalgo, which climbs out of the message row and
@@ -121,8 +122,8 @@ function normalizeDisplayName(raw) {
   const length = [...value].length;
   if (length < DISPLAY_NAME_MIN || length > DISPLAY_NAME_MAX) return { error: tooLong };
 
-  if (!DISPLAY_NAME_ALLOWED.test(value)) {
-    return { error: 'Letters, numbers, underscores, and spaces only' };
+  if (!DISPLAY_NAME_ALLOWED.test(value) || !DISPLAY_NAME_VISIBLE.test(value)) {
+    return { error: 'Letters, numbers, emoji, underscores, and spaces only' };
   }
   if (DISPLAY_NAME_MARK_RUN.test(value)) {
     return { error: 'Too many stacked accent marks' };
