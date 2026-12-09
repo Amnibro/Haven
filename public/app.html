@@ -186,6 +186,11 @@
             </div>
           </div>
 
+          <div class="sidebar-tabs-strip" id="sidebar-tabs-strip" role="tablist" hidden>
+            <button type="button" role="tab" data-stab="channels"><span data-i18n="app.sidebar.tab_channels">Channels</span><span class="stab-dot" hidden></span></button>
+            <button type="button" role="tab" data-stab="dms"><span data-i18n="app.sidebar.tab_dms">DMs</span><span class="stab-dot" hidden></span></button>
+            <button type="button" class="stab-add" data-i18n-title="app.sidebar.tab_add" title="Join or create a channel">＋</button>
+          </div>
           <div class="sidebar-split" id="sidebar-split" data-mod-id="channels">
           <div class="sidebar-section channel-section" id="channels-pane" data-haven-region="channels">
             <h5 class="section-label channels-toggle" id="channels-toggle" style="cursor:pointer;user-select:none"><span class="channels-toggle-arrow" id="channels-toggle-arrow">▾</span><span class="section-label-text" style="flex:1" data-i18n="app.sidebar.channels">Channels</span><button class="icon-btn small chrome-chip" id="sub-channel-panel-btn" data-i18n-title="app.actions.sub_channel_subscriptions" title="Sub-channel subscriptions" style="position:relative;z-index:2;display:none">📡</button><button class="icon-btn small chrome-chip arrange-channels-btn" id="arrange-channels-btn" data-i18n-title="channels.arrange.button" title="Arrange my channels" style="position:relative;z-index:2">⇅</button><button class="icon-btn small chrome-chip" id="organize-channels-btn" data-i18n-title="app.actions.organize_channels" title="Organize channels" style="display:none;position:relative;z-index:2">📋</button></h5>
@@ -1709,6 +1714,13 @@
             <input type="checkbox" id="dms-first-toggle">
           </label>
           <small class="settings-hint" data-i18n="settings.layout.dms_first_hint">Show your direct messages first in the sidebar, with the server's channels below them. Saved on your account.</small>
+        </div>
+        <div class="settings-subsection" id="layout-sidebar-tabs-subsection">
+          <label class="toggle-row">
+            <span data-i18n="settings.layout.sidebar_tabs">Channels and DMs as tabs</span>
+            <input type="checkbox" id="sidebar-tabs-toggle">
+          </label>
+          <small class="settings-hint" data-i18n="settings.layout.sidebar_tabs_hint">Shows channels or DMs one at a time under two tabs, with Join and Create behind the ＋ button, so the list gets the whole sidebar. Saved per browser.</small>
         </div>
         <div class="settings-subsection" id="layout-server-bar-subsection">
           <label class="toggle-row">
