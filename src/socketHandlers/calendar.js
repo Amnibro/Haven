@@ -189,4 +189,38 @@ module.exports = function register(socket, ctx) {
       cb({ error: 'Failed to save your answer' });
     }
   });
+  const slotOk = (s) => Number.isInteger(s) && Math.abs(s - Math.floor(Date.now() / 3600000)) <= 24 * 400;
+  socket.on('calendar-availability', (data, callback) => {
+    const cb = ack(callback);
+    try {
+      const ch = calendarByCode(data && data.code);
+      if (!ch) return cb({ error: 'Calendar not found' });
+      const from = data.from, to = data.to;
+      if (!slotOk(from) || !slotOk(to) || to <= from || to - from > 24 * 42) return cb({ error: 'Invalid range' });
+      cb({ ok: true, slots: cal.availability(db, ch.id, from, to) });
+    } catch (err) {
+      console.error('calendar-availability error:', err);
+      cb({ error: 'Failed to load availability' });
+    }
+  });
+  socket.on('calendar-availability-set', (data, callback) => {
+    const cb = ack(callback);
+    try {
+      if (floodCheck('event')) return cb({ error: 'Slow down a moment' });
+      const ch = calendarByCode(data && data.code);
+      if (!ch) return cb({ error: 'Calendar not found' });
+      const slots = Array.isArray(data.slots) ? [...new Set(data.slots)] : [];
+      if (!slots.length || slots.length > 24 * 7 || !slots.every(slotOk)) return cb({ error: 'Invalid times' });
+      const muted = socket.user.isAdmin ? null : mutedNotice();
+      if (muted) return cb({ error: muted });
+      const on = data.on === true;
+      cal.setAvailability(db, ch.id, uid(), slots, on);
+      const name = db.prepare('SELECT COALESCE(display_name, username) AS name FROM users WHERE id = ?').get(uid())?.name || socket.user.username;
+      io.to(`channel:${ch.code}`).emit('calendar-availability-changed', { channelCode: ch.code, userId: uid(), name, slots, on });
+      cb({ ok: true });
+    } catch (err) {
+      console.error('calendar-availability-set error:', err);
+      cb({ error: 'Failed to save your availability' });
+    }
+  });
 };

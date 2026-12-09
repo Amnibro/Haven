@@ -40,9 +40,11 @@ _renderCalendar() {
         <h2 class="cal-title" aria-live="polite"></h2>
         <button type="button" class="btn-sm cal-nav" data-cal="next" aria-label="${this._escapeHtml(t('calendar.next_month'))}">›</button>
         <button type="button" class="btn-sm" data-cal="today">${this._escapeHtml(t('calendar.today'))}</button>
+        <button type="button" class="btn-sm" data-cal="avail" aria-pressed="false">🙋 ${this._escapeHtml(t('calendar.availability'))}</button>
         <span class="cal-spacer"></span>
         <button type="button" class="btn-sm btn-accent" data-cal="add" style="display:none">＋ ${this._escapeHtml(t('calendar.add_event'))}</button>
       </div>
+      <div class="cal-avail" hidden></div>
       <div class="cal-grid" role="grid"></div>
       <p class="cal-status muted-text"></p>
       <div class="cal-agenda"></div>
@@ -57,6 +59,7 @@ _renderCalendar() {
     this._calendarLoad();
   });
   root.querySelector('[data-cal="add"]').addEventListener('click', () => this._calendarOpenEditor(null, null));
+  root.querySelector('[data-cal="avail"]').addEventListener('click', () => this._availToggle(root));
   root.addEventListener('click', (e) => {
     const chip = e.target.closest('[data-cal-event]');
     if (chip) { this._calendarOpenEvent(Number(chip.dataset.calEvent)); return; }
@@ -406,6 +409,7 @@ _calendarOpenEditor(ev, day) {
 },
 
 _listenCalendar() {
+  this._availListen();
   // Everyone in the channel gets changes live. The broadcast leaves out
   // anyone's own answer, so the one this device already knows is kept.
   this.socket.on('calendar-changed', (data) => {

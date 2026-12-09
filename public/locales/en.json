@@ -4640,6 +4640,13 @@
     "save_first": "Save or cancel your changes before opening Sorting."
   },
   "calendar": {
+    "availability": "Availability",
+    "availability_title": "Who is free",
+    "availability_hint": "Click or drag to mark the hours you are free. Darker means more people.",
+    "availability_nobody": "Nobody yet",
+    "availability_failed": "Could not load availability",
+    "previous_week": "Previous week",
+    "next_week": "Next week",
     "previous_month": "Previous month",
     "next_month": "Next month",
     "today": "Today",
