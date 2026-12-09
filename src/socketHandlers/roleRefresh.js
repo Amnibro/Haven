@@ -18,7 +18,7 @@ module.exports = function createRoleRefresh(ctx) {
   // applyRoleChannelAccess does, instead of it only appearing on next login.
   function roleGrantsSeeAll(roleId) {
     return !!db.prepare(
-      "SELECT 1 FROM role_permissions WHERE role_id = ? AND permission = 'view_all_channels' AND allowed = 1"
+      "SELECT 1 FROM role_permissions rp JOIN role_lineage rl ON rl.ancestor_id = rp.role_id WHERE rl.role_id = ? AND rp.permission = 'view_all_channels' AND rp.allowed = 1"
     ).get(roleId);
   }
   function pushChannelList(userId) {

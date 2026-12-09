@@ -684,6 +684,14 @@ module.exports = function register(socket, ctx) {
         if (refusal) return cb({ error: refusal });
       }
     }
+    const parentId = data.parentRoleId === null || data.parentRoleId === 0 ? null : isInt(data.parentRoleId) ? data.parentRoleId : undefined;
+    if (parentId !== undefined && parentId !== role.parent_role_id) {
+      const parent = parentId === null ? null : db.prepare('SELECT id, level FROM roles WHERE id = ?').get(parentId);
+      if (parentId !== null && !parent) return cb({ error: 'Parent role not found' });
+      if (parent && db.prepare('SELECT 1 FROM role_lineage WHERE role_id = ? AND ancestor_id = ?').get(parentId, roleId)) return cb({ error: 'A role cannot inherit from itself or from a role that inherits from it' });
+      const mine = parent && !socket.user.isAdmin ? new Set(getUserPermissions(socket.user.id)) : null;
+      if (mine && (parent.level >= getUserEffectiveLevel(socket.user.id) || db.prepare('SELECT DISTINCT rp.permission FROM role_permissions rp JOIN role_lineage rl ON rl.ancestor_id = rp.role_id WHERE rl.role_id = ? AND rp.allowed = 1').all(parentId).some(p => !mine.has(p.permission)))) return cb({ error: 'You can only inherit from a role below your level whose permissions you hold' });
+    }
     const newLevel = isInt(data.level) && data.level >= 0 && data.level <= 99 ? data.level : role.level;
     let permissionsChanged = false;
 
@@ -693,6 +701,7 @@ module.exports = function register(socket, ctx) {
 
       if (isString(data.name, 1, 30)) { updates.push('name = ?'); values.push(data.name.trim()); }
       if (isInt(data.level) && data.level >= 0 && data.level <= 99) { updates.push('level = ?'); values.push(data.level); }
+      if (parentId !== undefined) { updates.push('parent_role_id = ?'); values.push(parentId); }
       if (data.color !== undefined) {
         updates.push('color = ?'); values.push(safeRoleColor(data.color));
       }
@@ -783,7 +792,8 @@ module.exports = function register(socket, ctx) {
     updateRoleTx();
 
     const freshRoles = rolesWithPermissions(db);
-    refreshRoleHolders([roleId]);
+
+    refreshRoleHolders(db.prepare('SELECT role_id FROM role_lineage WHERE ancestor_id = ?').all(roleId).map(r => r.role_id));
 
     socket.broadcast.except('bot-sockets').emit('roles-updated');
     cb({ success: true, roles: freshRoles });
@@ -844,6 +854,7 @@ module.exports = function register(socket, ctx) {
     const deletedSeeAll = roleGrantsSeeAll(roleId);
     db.prepare('DELETE FROM user_roles WHERE role_id = ?').run(roleId);
     db.prepare('DELETE FROM role_permissions WHERE role_id = ?').run(roleId);
+    db.prepare('UPDATE roles SET parent_role_id = NULL WHERE parent_role_id = ?').run(roleId);
     db.prepare('DELETE FROM role_channel_access WHERE role_id = ?').run(roleId);
     db.prepare('DELETE FROM roles WHERE id = ?').run(roleId);
     // A gate that named this role must stop asking for it.

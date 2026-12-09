@@ -1594,6 +1594,8 @@ function initDatabase() {
   // NULL means the role says nothing and the server-wide max_upload_mb applies.
   // A user's cap is the highest one among the roles they hold.
   addColumn('roles', 'max_upload_mb', 'INTEGER DEFAULT NULL');
+  addColumn('roles', 'parent_role_id', 'INTEGER DEFAULT NULL');
+  db.exec("CREATE VIEW IF NOT EXISTS role_lineage AS WITH RECURSIVE l(role_id, ancestor_id, depth) AS (SELECT id, id, 0 FROM roles UNION SELECT l.role_id, r.parent_role_id, l.depth + 1 FROM l JOIN roles r ON r.id = l.ancestor_id WHERE r.parent_role_id IS NOT NULL AND l.depth < 7) SELECT DISTINCT role_id, ancestor_id FROM l");
 
   // ── Migration: transparent roles ────────────────────────
   // A transparent role never colors its holder; the next role down does.

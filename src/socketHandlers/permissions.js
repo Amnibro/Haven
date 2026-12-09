@@ -90,7 +90,8 @@ module.exports = function createPermissions(db) {
     // Check server-scoped roles
     const serverPerm = db.prepare(`
       SELECT rp.allowed FROM role_permissions rp
-      JOIN roles r ON rp.role_id = r.id
+      JOIN role_lineage rl ON rl.ancestor_id = rp.role_id
+      JOIN roles r ON rl.role_id = r.id
       JOIN user_roles ur ON r.id = ur.role_id
       WHERE ur.user_id = ? AND rp.permission = ? AND r.scope = 'server' AND ur.channel_id IS NULL AND rp.allowed = 1
       LIMIT 1
@@ -104,7 +105,8 @@ module.exports = function createPermissions(db) {
         const placeholders = chain.map(() => '?').join(',');
         const channelPerm = db.prepare(`
           SELECT rp.allowed FROM role_permissions rp
-          JOIN roles r ON rp.role_id = r.id
+          JOIN role_lineage rl ON rl.ancestor_id = rp.role_id
+          JOIN roles r ON rl.role_id = r.id
           JOIN user_roles ur ON r.id = ur.role_id
           WHERE ur.user_id = ? AND rp.permission = ? AND ur.channel_id IN (${placeholders}) AND rp.allowed = 1
           LIMIT 1
@@ -120,7 +122,8 @@ module.exports = function createPermissions(db) {
     if (user && user.is_admin) return ['*'];
     const rows = db.prepare(`
       SELECT DISTINCT rp.permission FROM role_permissions rp
-      JOIN roles r ON rp.role_id = r.id
+      JOIN role_lineage rl ON rl.ancestor_id = rp.role_id
+      JOIN roles r ON rl.role_id = r.id
       JOIN user_roles ur ON r.id = ur.role_id
       WHERE ur.user_id = ? AND rp.allowed = 1
     `).all(userId);
@@ -163,7 +166,8 @@ module.exports = function createPermissions(db) {
     if (user && user.is_admin) return ['*'];
     const rows = db.prepare(`
       SELECT DISTINCT rp.permission FROM role_permissions rp
-      JOIN roles r ON rp.role_id = r.id
+      JOIN role_lineage rl ON rl.ancestor_id = rp.role_id
+      JOIN roles r ON rl.role_id = r.id
       JOIN user_roles ur ON r.id = ur.role_id
       WHERE ur.user_id = ? AND rp.allowed = 1 AND ur.channel_id IS NULL
     `).all(userId);
