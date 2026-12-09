@@ -512,7 +512,7 @@
     "not_an_image": "Not an image file",
     "encrypted_image_failed": "Encrypted image upload failed",
     "display_name_too_short": "Display name must be at least 2 characters",
-    "display_name_invalid_chars": "Letters, numbers, underscores, and spaces only",
+    "display_name_invalid_chars": "Letters, numbers, emoji, underscores, and spaces only",
     "display_name_too_many_marks": "Too many stacked accent marks",
     "select_channel_first": "Select a channel first",
     "searching": "Searching…",
