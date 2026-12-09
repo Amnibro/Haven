@@ -849,7 +849,7 @@ _renderChannels() {
 
   for (const cat of sortedCats) {
     const catKey = cat || '';
-    const catCollapsed = cat ? localStorage.getItem(`haven_cat_collapsed_${cat.toLowerCase()}`) === 'true' : false;
+    const catCollapsed = cat ? (this._categoryLayout?.() === 'pages' ? cat !== this._categoryPage(sortedCats) : localStorage.getItem(`haven_cat_collapsed_${cat.toLowerCase()}`) === 'true') : false;
 
     if (cat) {
       const catLabel = document.createElement('h5');
@@ -869,6 +869,13 @@ _renderChannels() {
       (this._categoryHeaderHolder?.(list) || list).appendChild(catLabel);
 
       catLabel.addEventListener('click', () => {
+        if (this._categoryLayout?.() === 'pages' && !this._catPaging) {
+          if (!arrow.classList.contains('collapsed')) return;
+          try { localStorage.setItem('haven_cat_page', cat); } catch {}
+          this._catPaging = true;
+          list.querySelectorAll('.category-label').forEach(l => { if (l !== catLabel && !l.querySelector('.cat-collapse-arrow')?.classList.contains('collapsed')) l.click(); });
+          this._catPaging = false;
+        }
         const nowCollapsed = arrow.classList.toggle('collapsed');
         localStorage.setItem(`haven_cat_collapsed_${cat.toLowerCase()}`, nowCollapsed);
         this._decorateCategoryLabel?.(catLabel, cat, nowCollapsed);
