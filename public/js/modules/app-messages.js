@@ -166,6 +166,13 @@ async _sendMessage() {
         this._hideSlashDropdown();
         return;
       }
+      if (cmd === 'bots') {
+        input.value = '';
+        this._botDirOpen();
+        this._hideMentionDropdown();
+        this._hideSlashDropdown();
+        return;
+      }
       if (cmd === 'rules') {
         input.value = '';
         this._reportsShowPolicy();
