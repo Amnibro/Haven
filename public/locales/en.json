@@ -5935,5 +5935,15 @@
     "added": "Bot added to this channel",
     "token_title": "Bot token",
     "token_hint": "This bot did not ask for its token automatically. Give this token to whoever runs the bot."
+  },
+  "packs": {
+    "export": "Export emoji and sound pack",
+    "import": "Import a pack",
+    "hint": "Share this server's emojis and soundboard with another Haven server as one file.",
+    "working": "Packing emojis and sounds…",
+    "exported": "Pack saved: {{emojis}} emojis, {{sounds}} sounds",
+    "bad_file": "That file is not a Haven emoji and sound pack",
+    "confirm": "Add {{emojis}} emojis and {{sounds}} sounds from {{from}}? Ones with the same name are replaced.",
+    "imported": "Pack imported: {{added}} added, {{failed}} skipped"
   }
 }
