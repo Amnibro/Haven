@@ -764,7 +764,7 @@ module.exports = function register(socket, ctx) {
     const token = data.token;
 
     // ── Parse filters out of the query text ──
-    const filters = { from: null, in: null, has: null, pinned: null, before: null, after: null, during: null, tag: null, mentions: null };
+    const filters = { from: null, in: null, has: null, pinned: null, before: null, after: null, during: null, tag: null, mentions: null, reactions: null };
     query = query.replace(/\bfrom:(\S+)/gi, (_, v) => { filters.from = v; return ''; });
     // tag: supports a quoted value so multi-word tags work (tags allow spaces);
     // the filter picker and clickable message tags append the quoted form.
@@ -779,6 +779,7 @@ module.exports = function register(socket, ctx) {
     query = query.replace(/\bduring:(\S+)/gi, (_, v) => { filters.during = v; return ''; });
     // mentions:me lists messages that @mention you or reply to you (the @ button).
     query = query.replace(/\bmentions:me\b/gi, () => { filters.mentions = 'me'; return ''; });
+    query = query.replace(/\breactions:me\b/gi, () => { filters.reactions = 'me'; return ''; });
     query = query.trim();
 
     // Only keep well-formed YYYY-MM-DD dates; drop anything else silently.
@@ -799,7 +800,7 @@ module.exports = function register(socket, ctx) {
 
     // Never dump the whole corpus: require free text or at least one filter.
     const anyFilter = filters.from || filters.has || filters.in || filters.pinned ||
-                      filters.before || filters.after || filters.during || filters.tag || filters.mentions;
+                      filters.before || filters.after || filters.during || filters.tag || filters.mentions || filters.reactions;
     if (!usesFts && !anyFilter) {
       return socket.emit('search-results', empty);
     }
@@ -880,6 +881,10 @@ module.exports = function register(socket, ctx) {
       params.push(...cond.params);
     }
 
+    if (filters.reactions) {
+      conditions.push('m.user_id = ? AND m.id IN (SELECT r.message_id FROM reactions r WHERE r.user_id != ?)');
+      params.push(socket.user.id, socket.user.id);
+    }
     // ── date filters (created_at). during: is the whole named day. ──
     if (filters.after)  { conditions.push('m.created_at >= ?'); params.push(filters.after); }
     if (filters.before) { conditions.push('m.created_at < ?');  params.push(filters.before); }

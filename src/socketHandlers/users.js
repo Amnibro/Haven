@@ -20,7 +20,7 @@ const { savePreference, deletePreference, nicknameUpsert, deleteNickname, nickna
 const { parseStatus, updateStatus } = require('./profileStatus');
 
 const PUSH_SCOPES = ['all', 'mentions'];
-const deletableKeys = ['timezone', 'time_format', 'channel_order', 'server_mute', 'muted_users', 'media_group_layout', 'dm_sort', 'dm_order', 'pinned_dms'];
+const deletableKeys = ['timezone', 'time_format', 'channel_order', 'server_mute', 'muted_users', 'friends', 'media_group_layout', 'dm_sort', 'dm_order', 'pinned_dms'];
 const { validateCallbackUrl } = require('../webhookCallback');
 const e2eStale = require('../e2eStale');
 const pqKeys = require('../pqKeys');
@@ -828,6 +828,19 @@ module.exports = function register(socket, ctx) {
     return themePreferenceAllowed(value, { published, current, defaultTheme: setting('default_theme'), canManage });
   };
 
+  let findUserAt = [];
+  socket.on('find-user', (data, ack) => {
+    if (typeof ack !== 'function') return;
+    const now = Date.now();
+    findUserAt = findUserAt.filter(t => now - t < 60000);
+    if (findUserAt.length >= 20) return ack({ error: 'rate' });
+    findUserAt.push(now);
+    const name = typeof data?.name === 'string' ? data.name.trim().replace(/^@/, '').slice(0, 64) : '';
+    if (!name) return ack(null);
+    const row = db.prepare("SELECT id, username, display_name, avatar FROM users WHERE COALESCE(is_bot, 0) = 0 AND (username = ? COLLATE NOCASE OR display_name = ? COLLATE NOCASE) ORDER BY (username = ? COLLATE NOCASE) DESC LIMIT 1").get(name, name, name)
+      || db.prepare('SELECT u.id, u.username, u.display_name, u.avatar FROM user_nicknames n JOIN users u ON u.id = n.target_id WHERE n.owner_id = ? AND n.nickname = ? COLLATE NOCASE LIMIT 1').get(socket.user.id, name);
+    ack(row && row.id !== socket.user.id ? { id: row.id, username: row.username, displayName: row.display_name || row.username, avatar: row.avatar || null } : null);
+  });
   socket.on('set-preference', (data) => {
     if (!data || typeof data !== 'object') return;
     const key = typeof data.key === 'string' ? data.key.trim() : '';
@@ -872,11 +885,12 @@ module.exports = function register(socket, ctx) {
       'dms_first',
       // DMs pinned to the top of your own DM list (src/pinnedDms.js).
       'pinned_dms',
+      'friends',
     ];
     // 'effects' is a JSON array of effect ids, longer than the other values.
     // A theme is saved as file:<file name>, and a community theme's file name
     // can run long; at 50 it was dropped without a word and lost on reload.
-    const maxLen = key === 'effects' ? 400 : key === 'channel_order' ? 20000 : key === 'muted_users' ? 6000 : key === 'emoji_favorites' ? 1700 : key === 'pinned_dms' ? 4000 : key === 'dm_order' ? 20000 : key === 'theme' ? 200 : 50;
+    const maxLen = key === 'effects' ? 400 : key === 'channel_order' ? 20000 : key === 'muted_users' ? 6000 : key === 'emoji_favorites' ? 1700 : key === 'pinned_dms' ? 4000 : key === 'friends' ? 4000 : key === 'dm_order' ? 20000 : key === 'theme' ? 200 : 50;
     if (!allowedKeys.includes(key) || !value || value.length > maxLen) return;
     let stored = value;
     if (key === 'channel_order') {
@@ -894,6 +908,12 @@ module.exports = function register(socket, ctx) {
     if (key === 'dm_order') {
       stored = cleanDmOrder(db, socket.user.id, value);
       if (!stored) return;
+    }
+    if (key === 'friends') {
+      let ids = [];
+      try { ids = JSON.parse(value); } catch { return; }
+      if (!Array.isArray(ids)) return;
+      stored = JSON.stringify([...new Set(ids.filter(n => Number.isInteger(n) && n > 0 && n !== socket.user.id))].slice(0, 300));
     }
     if (key === 'server_mute' && value !== 'all' && value !== 'mentions') return;
     if (key === 'media_group_layout' && !MEDIA_GROUP_LAYOUTS.includes(value)) return;

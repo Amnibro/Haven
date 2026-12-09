@@ -93,7 +93,7 @@ _mentionsSeenInChannel(channelCode, upToId) {
   this._mentionsPersist([channelCode]);
 },
 
-async _mentionsOpen() {
+async _mentionsOpen(kind = 'mentions') {
   this._mentionsSeenUpTo(Math.max(this._mentionsSeenUpTo(), ...(this.channels || []).map(c => Number(c.latestMessageId) || 0), ...(this._unseenMentions || []).map(m => m.id)));
   const cleared = [...new Set((this._unseenMentions || []).map(m => m.c))];
   this._unseenMentions = [];
@@ -107,7 +107,7 @@ async _mentionsOpen() {
     if (!home) return;
     await this.switchChannel(home.code);
   }
-  const token = 'mentions:me';
+  const token = `${kind === 'reactions' ? 'reactions' : 'mentions'}:me`;
   const sc = document.getElementById('search-container');
   if (sc) sc.style.display = 'flex';
   const input = document.getElementById('search-input');

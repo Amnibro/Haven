@@ -1612,3 +1612,11 @@ html[lang="fa"] :is(input:not([type]), input[type="text"], input[type="search"],
   cursor: pointer;
 }
 .msg-blocked-show:hover { text-decoration: underline; }
+.welcome-message { position: relative; }
+.welcome-delete-btn {
+  position: absolute; top: 4px; right: 7px; border: none; background: transparent;
+  color: var(--text-muted); cursor: pointer; font-size: 0.85em; opacity: 0; transition: opacity 0.15s;
+}
+.welcome-message:hover .welcome-delete-btn, .welcome-delete-btn:focus-visible { opacity: 1; }
+.welcome-delete-btn:hover { color: var(--danger, #ed4245); }
+@media (hover: none) { .welcome-delete-btn { opacity: 0.7; } }
