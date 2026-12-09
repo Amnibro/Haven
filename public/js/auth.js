@@ -1026,16 +1026,17 @@
     _captchaSiteKey = siteKey;
     try { await _loadTurnstileScript(); } catch { return; }
     if (!window.turnstile) return;
-    const mainBox = document.getElementById('reg-captcha');
-    if (mainBox && _turnstileMain === null) {
-      const g = document.getElementById('reg-captcha-group'); if (g) g.style.display = '';
-      _turnstileMain = window.turnstile.render(mainBox, { sitekey: siteKey, theme: 'auto' });
-    }
-    const ssoBox = document.getElementById('sso-captcha');
-    if (ssoBox && _turnstileSso === null) {
-      const g = document.getElementById('sso-captcha-group'); if (g) g.style.display = '';
-      _turnstileSso = window.turnstile.render(ssoBox, { sitekey: siteKey, theme: 'auto' });
-    }
+    const mount = (box, groupId, done) => {
+      if (!box) return;
+      const g = document.getElementById(groupId); if (g) g.style.display = '';
+      const go = () => { box.dataset.drawnAt = String(Date.now()); done(window.turnstile.render(box, { sitekey: siteKey, theme: 'auto', 'refresh-expired': 'auto', 'refresh-timeout': 'auto' })); };
+      box.getClientRects().length ? go() : new IntersectionObserver((seen, watcher) => { if (seen.some(e => e.isIntersecting)) { watcher.disconnect(); go(); } }).observe(box);
+    };
+    if (_turnstileMain === null) mount(document.getElementById('reg-captcha'), 'reg-captcha-group', id => { _turnstileMain = id; });
+    if (_turnstileSso === null) mount(document.getElementById('sso-captcha'), 'sso-captcha-group', id => { _turnstileSso = id; });
+    const unstick = () => document.visibilityState === 'visible' && [[_turnstileMain, 'reg-captcha'], [_turnstileSso, 'sso-captcha']].forEach(([id, boxId]) => { const box = document.getElementById(boxId); if (id === null || id === undefined || !box || window.turnstile.getResponse(id) || Date.now() - Number(box.dataset.drawnAt || 0) < 7000) return; box.dataset.drawnAt = String(Date.now()); try { window.turnstile.reset(id); } catch { } });
+    window.addEventListener('focus', unstick);
+    document.addEventListener('visibilitychange', unstick);
   }
 
   // null  = captcha not active (skip it);
@@ -1044,7 +1045,7 @@
   function _captchaTokenFor(which) {
     if (!_captchaSiteKey || !window.turnstile) return null;
     const id = which === 'sso' ? _turnstileSso : _turnstileMain;
-    if (id === null || id === undefined) return null;
+    if (id === null || id === undefined) return document.getElementById(which === 'sso' ? 'sso-captcha' : 'reg-captcha') ? '' : null;
     return window.turnstile.getResponse(id) || '';
   }
   function _resetCaptcha(which) {
