@@ -245,6 +245,20 @@ _updateRoleLevelPermsVis(levelInputId, permissionsSectionId, permissionsNoteId) 
   update();
 },
 
+_roleAncestors(role) {
+  const out = [];
+  for (let r = role, i = 0; r && r.parent_role_id && i < 7; i++) {
+    r = this._allRoles.find(x => x.id === r.parent_role_id);
+    if (r) out.push(r.id);
+  }
+  return out;
+},
+_roleInheritHint(role) {
+  const own = new Set(role.permissions || []);
+  const ancestors = this._roleAncestors(role).map(id => this._allRoles.find(r => r.id === id)).filter(Boolean);
+  const got = [...new Set(ancestors.flatMap(r => r.permissions || []))].filter(p => !own.has(p));
+  return ancestors.length ? t('settings.admin.role_form.inherits_hint', { role: this._escapeHtml(ancestors.map(r => r.name).join(' → ')), count: got.length, list: got.map(p => PERM_LABELS[p] || p.replace(/_/g, ' ')).join(', ') || '—' }) : t('settings.admin.role_form.inherits_none_hint');
+},
 _renderRoleDetail() {
   const panel = document.getElementById('role-detail-panel');
   const role = this._allRoles.find(r => r.id === this._selectedRoleId);
@@ -305,6 +319,8 @@ _renderRoleDetail() {
         <h5 class="settings-section-subtitle" style="margin-top:12px;">${t('settings.admin.role_form.channel_access')}</h5>
         <small class="muted-text" style="font-size:0.6875rem;">${t('settings.admin.role_form.channel_access_hint')}</small>
       </div>
+      <label class="role-parent-row"><span>${t('settings.admin.role_form.inherits')}</span><select id="role-edit-parent"><option value="">${t('settings.admin.role_form.inherits_none')}</option>${this._allRoles.filter(r => r.id !== role.id && !this._roleAncestors(r).includes(role.id)).map(r => `<option value="${r.id}"${r.id === role.parent_role_id ? ' selected' : ''}>${this._escapeHtml(r.name)}</option>`).join('')}</select></label>
+      <small class="muted-text" id="role-parent-hint" style="font-size:0.6875rem;">${this._roleInheritHint(role)}</small>
       <h5 class="settings-section-subtitle" style="margin-top:12px;">${t('settings.admin.role_form.permissions')}</h5>
       <p class="perm-admin-note" id="perm-admin-note">${role.level === 0 ? t('settings.admin.role_form.level_0_role_note') : t('settings.admin.role_form.admin_only_note')}</p>
       <div id="role-permissions-list" style="${role.level === 0 ? 'display:none;' : ''}">
@@ -330,6 +346,7 @@ _renderRoleDetail() {
   // Toggle permissions visibility based on the current role level.
   this._updateRoleLevelPermsVis('role-edit-level', 'role-permissions-list', 'perm-admin-note');
   const readRoleLook = this._wireRoleGradientFields('role-edit', 'role-edit-color', 'role-edit-name');
+  document.getElementById('role-edit-parent')?.addEventListener('change', e => { document.getElementById('role-parent-hint').innerHTML = this._roleInheritHint({ ...role, parent_role_id: parseInt(e.target.value, 10) || null }); });
 
   // Role icon upload/remove
   this._pendingRoleIcon = undefined;
@@ -394,6 +411,7 @@ _renderRoleDetail() {
       transparent: document.getElementById('role-edit-transparent').checked,
       mentionable: document.getElementById('role-edit-mentionable')?.checked !== false,
       showOnProfile: document.getElementById('role-edit-show-on-profile')?.checked !== false,
+      parentRoleId: parseInt(document.getElementById('role-edit-parent')?.value, 10) || null,
       icon: this._pendingRoleIcon !== undefined ? this._pendingRoleIcon : role.icon,
       autoAssign: document.getElementById('role-edit-auto-assign').checked,
       // Channel access lives on the channel now, as Required roles (#5649).
