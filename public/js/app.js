@@ -137,6 +137,7 @@ import ReplyPingMethods from './modules/app-reply-ping.js?v=4.29.61';
 import MentionsMethods from './modules/app-mentions.js?v=4.33.7918';
 import SidebarTabsMethods from './modules/app-sidebar-tabs.js?v=4.33.1';
 import FriendsMethods from './modules/app-friends.js?v=4.33.1';
+import ReportsMethods from './modules/app-reports.js?v=4.33.1';
 import SettingsPageMethods from './modules/app-settings-pages.js?v=4.32.7803';
 import EmojiChooseMethods from './modules/app-emoji-choose.js?v=4.31.7317';
 import { startGlyphIcons } from './modules/glyph-icons.js?v=4.27.36';
@@ -222,6 +223,7 @@ class HavenApp {
       { cmd: 'poll',       args: t('commands.args.optional_question'), desc: t('commands.description.poll') },
       { cmd: 'schedule',   args: t('commands.args.optional_text'),     desc: t('commands.description.schedule') },
       { cmd: 'time',       args: t('commands.args.time'),              desc: t('commands.description.time') },
+      { cmd: 'rules',      args: '',                                   desc: t('commands.description.rules') },
       { cmd: 'timezone',   args: t('commands.args.timezone'),          desc: t('commands.description.timezone') },
     ];
 
@@ -589,6 +591,7 @@ class HavenApp {
     this._renderUserBarAvatar();
     this._mentionsInit();
     this._friendsInit();
+    this._reportsInit();
     this._sidebarTabsInit();
 
     if (this.user.isAdmin || this._hasGlobalPerm('create_channel')) {
@@ -786,6 +789,7 @@ Object.assign(HavenApp.prototype,
   ChannelTypeMethods,
   MentionsMethods,
   FriendsMethods,
+  ReportsMethods,
   SidebarTabsMethods,
 );
 
