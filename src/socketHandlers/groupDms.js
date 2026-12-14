@@ -8,7 +8,7 @@ const { clearChannelRuntimeState } = require('../channelRotation');
 const { CONVERSATION_REFUSAL } = require('../protectedMessages');
 const { purgeDm, releaseDmUploads, deleteDm } = require('./dmPurge');
 const createPostingWait = require('./postingWait');
-const { registerGroupKeys } = require('./groupKeys');
+const { registerGroupKeys, e2eChannel, e2eMemberIds, canAccessE2e } = require('./groupKeys');
 
 function registerGroupDms(socket, on, ctx) {
   const { io, db, state } = ctx;
@@ -158,11 +158,23 @@ function registerGroupDms(socket, on, ctx) {
     return reply('group-dm-declined', { code: ch.code });
   });
 
+  function* rosterKeys(tx, ids) {
+    if (!ids.length) return [];
+    const rows = yield tx.prepare(`SELECT id, COALESCE(display_name, username) AS username, public_key, signing_key, pq_public_key, pq_signing_key
+      FROM users WHERE id IN (${ids.map(() => '?').join(',')}) ORDER BY id`).all(...ids);
+    return rows.map(u => ({ id: u.id, username: u.username,
+      publicKey: u.public_key ? JSON.parse(u.public_key) : null,
+      signingKey: u.signing_key ? JSON.parse(u.signing_key) : null,
+      pqPublicKey: u.pq_public_key || null, pqSigningKey: u.pq_signing_key || null }));
+  }
+
   event('get-group-roster', function* (tx, data) {
-    const ch = yield group.channel(tx, data?.code, { groupOnly: true });
-    if (!ch || !(yield group.member(tx, ch.id, socket.user.id))) return;
-    return reply('group-roster', yield* group.payload(tx, ch, true));
-  }, { readOnly: true });
+    const ch = yield e2eChannel(tx, data?.code, { groupOnly: true });
+    if (!ch || !(yield* canAccessE2e(tx, ch, socket.user))) return;
+    const members = yield* rosterKeys(tx, yield* e2eMemberIds(tx, ch));
+    const pending = ch.is_dm ? yield* rosterKeys(tx, yield* group.pendingIds(tx, ch.id)) : [];
+    return reply('group-roster', { code: ch.code, id: ch.id, name: ch.name, epoch: ch.key_epoch, encrypted: !!ch.encrypted, members, pending });
+  });
 
   event('invite-group-dm', function* (tx, data) {
     const ch = yield group.channel(tx, data?.code, { groupOnly: true, lock: true });
