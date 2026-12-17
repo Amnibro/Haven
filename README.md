@@ -1,15 +1,13 @@
 # ⬡ HAVEN
 
-**A private Discord alternative that runs on your own machine.** No cloud, no company
-account, no telemetry, no paid tier. Free forever.
+Host your own chat server. Friends join with a code to share messages, files and voice calls.
 
 ![Version](https://img.shields.io/github/v/release/ancsemi/Haven?label=version&color=blue)
 ![License](https://img.shields.io/badge/license-AGPL--3.0-green)
 ![Node](https://img.shields.io/badge/node-22%20to%2026-brightgreen)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey)
 
-One person runs the server. Everyone else joins with a code. Messages, files and
-voice never touch anybody else's infrastructure.
+Haven is free. You control the server and the data it stores.
 
 <img width="1918" height="1010" alt="Haven's default look: channels and DMs on the left, the member list on the right" src="docs/img/haven-4-6-default.jpg" />
 
@@ -63,7 +61,7 @@ is open, no code needed, just sign up. Volunteer-hosted, thanks MutantRabbit.
 
 ---
 
-## Why bother
+## Hosting and accounts
 
 | | Discord | Haven |
 |---|---------|-------|
@@ -76,7 +74,10 @@ is open, no code needed, just sign up. Volunteer-hosted, thanks MutantRabbit.
 
 ---
 
-## What you get
+## Chat, calls and migration
+
+<details>
+<summary>Explore server and client features</summary>
 
 **Coming from Discord**
 
@@ -133,6 +134,8 @@ is open, no code needed, just sign up. Volunteer-hosted, thanks MutantRabbit.
 
 ---
 
+</details>
+
 ## Documentation
 
 Everything in detail lives in **[GUIDE.md](GUIDE.md)**: setup, Docker, remote access
@@ -175,6 +178,9 @@ What keeps it in check:
 AGPL-3.0. Free to use, modify and share. If you deploy a modified version as a
 network service, you have to publish its source. See [LICENSE](LICENSE).
 
+<details>
+<summary>Screenshots</summary>
+
 ## Gallery
 
 <img width="1916" height="1006" alt="A DM window and profile card in the CRT theme" src="docs/img/haven-theme-crt.jpg" />
@@ -188,3 +194,5 @@ network service, you have to publish its source. See [LICENSE](LICENSE).
 <p align="center">
   <b>⬡ Haven</b>
 </p>
+
+</details>
