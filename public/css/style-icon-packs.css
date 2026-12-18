@@ -53,7 +53,7 @@ html[data-icon-pack="native"] .haven-icon { font-family: 'HavenIconsNative'; }
 .user-action-btn:hover > .haven-icon { color: var(--text-primary); }
 .haven-icon-spin { animation: haven-icon-spin 2s linear infinite; }
 html.reduce-motion .haven-icon-spin { animation: none; }
-@keyframes haven-icon-spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+@keyframes haven-icon-spin { 0% { animation-timing-function: steps(20); transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
 
 /* Live preview under the picker */
 .icon-pack-preview {
