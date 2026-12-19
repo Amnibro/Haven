@@ -1629,7 +1629,7 @@ html[lang="fa"] :is(input:not([type]), input[type="text"], input[type="search"],
 .reports-policy summary { cursor: pointer; font-weight: 600; }
 .reports-policy-text { max-height: 35vh; overflow: auto; padding: 7px 10px; border-left: 3px solid var(--accent); white-space: normal; }
 .reports-tabs { display: flex; gap: 7px; }
-.reports-tab.active { background: var(--accent); color: var(--bg-primary, #fff); }
+.reports-tab.active { background: var(--accent); color: var(--accent-text, #fff); }
 .reports-list { overflow: auto; display: flex; flex-direction: column; gap: 10px; min-height: 70px; }
 .report-row { border: 1px solid var(--border); border-radius: 7px; padding: 10px; display: flex; flex-direction: column; gap: 7px; }
 .report-meta { font-size: 0.8125rem; color: var(--text-muted); }

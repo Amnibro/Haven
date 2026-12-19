@@ -167,14 +167,14 @@ async _sendMessage() {
         return;
       }
       if (cmd === 'bots') {
-        input.value = '';
+        input.value = ''; this._draftSent?.();
         this._botDirOpen();
         this._hideMentionDropdown();
         this._hideSlashDropdown();
         return;
       }
       if (cmd === 'rules') {
-        input.value = '';
+        input.value = ''; this._draftSent?.();
         this._reportsShowPolicy();
         this._hideMentionDropdown();
         this._hideSlashDropdown();
@@ -1156,7 +1156,7 @@ _createMessageEl(msg, prevMsg) {
       del.title = t('app.messages.delete_welcome');
       del.setAttribute('aria-label', del.title);
       del.textContent = '✕';
-      del.addEventListener('click', (e) => { e.stopPropagation(); if (confirm(t('app.messages.delete_welcome_confirm'))) this.socket.emit('delete-message', { messageId: msg.id, channelCode: this.currentChannel }); });
+      del.addEventListener('click', async (e) => { e.stopPropagation(); if (await this._confirm(t('app.messages.delete_welcome_confirm'), { danger: true })) this.socket.emit('delete-message', { messageId: msg.id, channelCode: this.currentChannel }); });
       el.append(del);
     }
     return el;
