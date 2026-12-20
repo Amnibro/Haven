@@ -23,8 +23,9 @@ module.exports = function registerHealth({ app }) {
       status: 'online',
       name,
       icon,
-      fingerprint
-      // version intentionally omitted: don't fingerprint the server for attackers
+      fingerprint,
+      license: 'AGPL-3.0',
+      sourceUrl: 'https://github.com/Amnibro/Haven/tree/amni/live'
     });
   });
 };
