@@ -271,6 +271,10 @@ window.HavenPluginLoader = (function () {
   function setEnabledPlugins(list) {
     localStorage.setItem('haven_enabled_plugins', JSON.stringify(list));
   }
+  const DEFAULT_ON_PLUGINS = new Set(['AutoTranslate.plugin.js']);
+  const getDisabledPlugins = () => storedList('haven_disabled_plugins');
+  const setDisabledPlugins = list => localStorage.setItem('haven_disabled_plugins', JSON.stringify(list));
+  const isPluginDefaultOn = file => DEFAULT_ON_PLUGINS.has(file) && !getDisabledPlugins().includes(file);
   function getEnabledThemes() {
     return storedList('haven_enabled_themes');
   }
@@ -325,7 +329,7 @@ window.HavenPluginLoader = (function () {
     loadedPlugins.set(meta.file, {
       instance: null,
       meta,
-      enabled: getEnabledPlugins().includes(meta.file),
+      enabled: getEnabledPlugins().includes(meta.file) || isPluginDefaultOn(meta.file),
       suppressed: true,
     });
   }
@@ -376,7 +380,7 @@ window.HavenPluginLoader = (function () {
       const instance = new PluginClass();
       const effectDriven = meta.file === 'BraidLayout.plugin.js'
         || meta.file === 'CompactLayout.plugin.js';
-      const enabled = getEnabledPlugins().includes(meta.file);
+      const enabled = getEnabledPlugins().includes(meta.file) || isPluginDefaultOn(meta.file);
       loadedPlugins.set(meta.file, { instance, meta, enabled: enabled || effectDriven, effectDriven });
 
       if (enabled || effectDriven) {
@@ -395,6 +399,7 @@ window.HavenPluginLoader = (function () {
     try { p.instance.start(); } catch (err) { console.error(`[Plugin ${p.meta.name}] start() error:`, err); }
     const list = getEnabledPlugins();
     if (!list.includes(file)) { list.push(file); setEnabledPlugins(list); }
+    setDisabledPlugins(getDisabledPlugins().filter(f => f !== file));
     renderPluginUI();
   }
 
@@ -411,6 +416,10 @@ window.HavenPluginLoader = (function () {
     }
     const list = getEnabledPlugins().filter(f => f !== file);
     setEnabledPlugins(list);
+    if (DEFAULT_ON_PLUGINS.has(file)) {
+      const off = getDisabledPlugins();
+      if (!off.includes(file)) setDisabledPlugins([...off, file]);
+    }
     renderPluginUI();
   }
 
