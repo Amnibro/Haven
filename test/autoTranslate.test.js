@@ -192,6 +192,9 @@ test('onMessageSaved pre-translates public messages only and plugin toggles/rest
   h.engine.onMessageSaved({ id: 10, code: 'gen', is_dm: 0, encrypted: 0 }, 107, 'bom dia');
   await waitFor(() => h.emits.length === 1);
   assert.equal(h.emits[0].data.translated, 'Good morning');
+  h.db.prepare("INSERT INTO messages VALUES (109, 10, 2, 'tudo certo', '')").run();
+  assert.equal(h.engine.scheduleBackfill(true) >= 1, true);
+  await waitFor(() => h.db.prepare('SELECT COUNT(*) AS n FROM message_translations WHERE message_id = 109').get().n === 1);
   const prevWin = global.window;
   const prevDoc = global.document;
   const prevStorage = global.localStorage;
