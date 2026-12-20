@@ -14,7 +14,7 @@
 const NEVER_SENT_SETTINGS = new Set(['ferry_bot_token', 'import_authors_cleared', 'fcm_hide_default_applied']);
 const ADMIN_ONLY_SETTINGS = new Set([
   'giphy_api_key', 'klipy_api_key', 'tenor_api_key', 'server_code', 'registration_token',
-  'turn_password', 'turnstile_secret_key',
+  'turn_password', 'turnstile_secret_key', 'auto_translate_api_key', 'auto_translate_endpoint',
   // A channel code, and usually a private staff channel's.
   'audit_events_channel',
   // Words blocked from names (src/blockedNames.js): the admin's list only.
