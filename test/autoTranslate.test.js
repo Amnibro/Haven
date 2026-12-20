@@ -211,6 +211,17 @@ test('onMessageSaved pre-translates public messages only and plugin toggles/rest
     };
     const plugin = new AutoTranslate();
     assert.equal(plugin._targetLang(), 'en');
+    const prevNav = global.navigator;
+    Object.defineProperty(global, 'navigator', { value: { languages: ['pt-BR', 'en-US'], language: 'pt-BR' }, configurable: true });
+    global.window.i18n = { locale: 'en', preference: 'auto' };
+    assert.equal(plugin._targetLang(), 'pt');
+    global.window.i18n = { locale: 'en', preference: 'en' };
+    assert.equal(plugin._targetLang(), 'en');
+    global.window.i18n = { locale: 'en', preference: 'auto' };
+    global.localStorage = { getItem: k => k === 'haven_locale' ? 'pt' : null };
+    assert.equal(plugin._targetLang(), 'pt');
+    global.localStorage = { getItem: () => null };
+    Object.defineProperty(global, 'navigator', { value: prevNav, configurable: true });
     plugin._applyTranslation(107, 'en', { sourceLang: 'pt', translated: 'Good morning', same: false, contentHash: 'h1' });
     assert.equal(msgEl.dataset.rawContent, 'Bom dia');
     assert.equal(contentEl.innerHTML, '<p>Good morning</p>');

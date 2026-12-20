@@ -68,12 +68,17 @@ class AutoTranslate {
   _targetLang() {
     const pick = this._normLang(this._settings.targetLang);
     if (pick && pick !== 'auto' && AutoTranslate.SUPPORTED.includes(pick)) return pick;
-    const i18nLoc = typeof window !== 'undefined' ? this._normLang(window.i18n?.locale) : '';
-    if (AutoTranslate.SUPPORTED.includes(i18nLoc)) return i18nLoc;
     const stored = typeof localStorage !== 'undefined' ? this._normLang(localStorage.getItem('haven_locale')) : '';
     if (AutoTranslate.SUPPORTED.includes(stored)) return stored;
-    const nav = typeof navigator !== 'undefined' ? this._normLang((navigator.languages && navigator.languages[0]) || navigator.language) : '';
-    return AutoTranslate.SUPPORTED.includes(nav) ? nav : 'en';
+    const pref = typeof window !== 'undefined' ? this._normLang(window.i18n?.preference) : '';
+    const i18nLoc = typeof window !== 'undefined' ? this._normLang(window.i18n?.locale) : '';
+    if (pref && pref !== 'auto' && AutoTranslate.SUPPORTED.includes(i18nLoc)) return i18nLoc;
+    const langs = typeof navigator !== 'undefined' ? (Array.isArray(navigator.languages) && navigator.languages.length ? navigator.languages : [navigator.language]) : [];
+    for (const raw of langs) {
+      const code = this._normLang(raw);
+      if (AutoTranslate.SUPPORTED.includes(code)) return code;
+    }
+    return AutoTranslate.SUPPORTED.includes(i18nLoc) ? i18nLoc : 'en';
   }
   _langName(code, viewerLang) {
     const c = this._normLang(code);
@@ -116,6 +121,7 @@ class AutoTranslate {
   _mountHeaderButton() {
     if (typeof document === 'undefined') return;
     document.getElementById('at-settings-launcher')?.remove();
+    if (!this._serverEnabled) return;
     const header = document.querySelector('#header-actions-box, .header-right, .top-bar-right, #app-header');
     if (!header) return;
     const btn = document.createElement('button');
@@ -168,6 +174,7 @@ class AutoTranslate {
     } catch {
       this._serverEnabled = false;
     }
+    this._mountHeaderButton();
   }
   _contentEl(msgEl) {
     return msgEl.querySelector('.message-content, .thread-msg-content');
