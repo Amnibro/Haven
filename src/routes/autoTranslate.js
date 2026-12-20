@@ -12,6 +12,7 @@ const LANG_NAMES = { en: 'English', fr: 'French', de: 'German', es: 'Spanish', p
 const SKIP_TYPES = new Set(['welcome', 'notice', 'missed_call']);
 const PROFILE_PATHS = [path.join(__dirname, '../../config/translate-local.json'), path.join(__dirname, '../../config/automod-local.json')];
 const QUEUE_MAX = 77;
+const BACKFILL_MAX = 200;
 const BATCH_MAX = 47;
 const USER_RPM = 47;
 const MAX_TEXT = 4000;
@@ -72,12 +73,14 @@ module.exports = function registerAutoTranslate({ app, verifyToken, isBanned, ra
   const batchLimiter = rateLimit({ windowMs: 60 * 1000, max: 120, message: { error: 'Rate limit exceeded' } });
   const adminLimiter = rateLimit({ windowMs: 60 * 1000, max: 30, message: { error: 'Rate limit exceeded' } });
   const queue = [];
+  const backfill = [];
   const inflight = new Map();
   const budgets = new Map();
   const memo = new Map();
   let busy = false;
   let tableReady = false;
   let hasTypeCol = false;
+  let backfillKey = '';
   const db = () => {
     const conn = getDbImpl();
     if (!tableReady && conn) {
@@ -225,23 +228,49 @@ module.exports = function registerAutoTranslate({ app, verifyToken, isBanned, ra
     if (busy) return;
     busy = true;
     let lastCfg = null;
-    while (queue.length) {
-      const job = queue.shift();
+    while (queue.length || backfill.length) {
+      const job = queue.length ? queue.shift() : backfill.shift();
       lastCfg = resolveConfig();
+      if (!job.done && readCache([job.messageId], job.targetLang).has(`${job.messageId}:${job.hash}`)) continue;
       try {
         const res = await translateOne(lastCfg, job.content, job.targetLang, knownSourceLang(job.messageId, job.hash));
         saveCache(job.messageId, job.hash, job.targetLang, res);
         emitTranslated(job.channelCode, { messageId: job.messageId, contentHash: job.hash, targetLang: job.targetLang, sourceLang: res.sourceLang, translated: res.translated, same: res.same });
-        job.done(res);
+        job.done?.(res);
       } catch (e) {
         console.warn('[AutoTranslate] job failed:', e.message);
-        job.done(null);
+        job.done?.(null);
       }
     }
     busy = false;
     if (lastCfg && lastCfg.provider === 'ollama' && lastCfg.origin && lastCfg.unloadAfterQueue) {
       fetchImpl(`${lastCfg.origin}/api/generate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: lastCfg.model, keep_alive: 0 }), signal: AbortSignal.timeout(15000) }).catch(() => {});
     }
+  };
+  const scheduleBackfill = (force = false) => {
+    if (!enabled()) return 0;
+    const targetLang = defaultLang();
+    const cfg = resolveConfig();
+    const key = `${targetLang}:${cfg.provider}:${cfg.model}`;
+    if (!force && backfillKey === key) return 0;
+    backfillKey = key;
+    const conn = db();
+    const sel = hasTypeCol ? 'm.id, m.content, m.type, c.code, c.is_dm, c.encrypted' : "m.id, m.content, '' AS type, c.code, c.is_dm, c.encrypted";
+    const rows = conn.prepare(`SELECT ${sel} FROM messages m JOIN channels c ON c.id = m.channel_id WHERE COALESCE(c.is_dm, 0) = 0 AND COALESCE(c.encrypted, 0) = 0 ORDER BY m.id DESC LIMIT ?`).all(BACKFILL_MAX);
+    const cached = readCache(rows.map(r => r.id), targetLang);
+    let added = 0;
+    backfill.length = 0;
+    for (const row of rows) {
+      if (!eligible({ is_dm: row.is_dm, encrypted: row.encrypted }, row.content, row.type)) continue;
+      const trimmed = row.content.trim();
+      const hash = contentHash(trimmed);
+      if (cached.has(`${row.id}:${hash}`) || inflight.has(`${row.id}:${hash}:${targetLang}`)) continue;
+      if (!hasTranslatableText(maskText(trimmed).masked)) continue;
+      backfill.push({ messageId: row.id, channelCode: row.code, content: trimmed, hash, targetLang, done: null });
+      added++;
+    }
+    if (added) drain();
+    return added;
   };
   const enqueue = ({ messageId, channelCode, content, targetLang, priority = false }) => {
     const hash = contentHash(content);
@@ -286,6 +315,7 @@ module.exports = function registerAutoTranslate({ app, verifyToken, isBanned, ra
         available = cfg.provider === 'libretranslate' || !!cfg.endpoint;
       }
     }
+    if (available) scheduleBackfill();
     res.set('Cache-Control', 'no-store').json({ enabled: on, defaultLang: defaultLang(), provider: cfg.provider, model: cfg.provider === 'libretranslate' ? '' : cfg.model, available, supportedLangs: SUPPORTED_LANGS });
   });
   app.post('/api/translate/messages', batchLimiter, express.json({ limit: '17kb' }), (req, res) => {
@@ -336,7 +366,10 @@ module.exports = function registerAutoTranslate({ app, verifyToken, isBanned, ra
     const conn = db();
     if (!user || !isAdminLive(conn, user.id)) return res.status(403).json({ error: 'Admin only' });
     const info = conn.prepare('DELETE FROM message_translations').run();
+    backfillKey = '';
     res.json({ cleared: info.changes || 0 });
   });
-  return { onMessageSaved, maskText, unmaskText, hasTranslatableText, contentHash, translateOne, resolveConfig, SUPPORTED_LANGS };
+  const timer = setTimeout(() => { try { scheduleBackfill(); } catch {} }, 1700);
+  if (typeof timer.unref === 'function') timer.unref();
+  return { onMessageSaved, scheduleBackfill, maskText, unmaskText, hasTranslatableText, contentHash, translateOne, resolveConfig, SUPPORTED_LANGS };
 };
