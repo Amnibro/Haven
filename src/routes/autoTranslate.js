@@ -6,10 +6,9 @@ const path = require('path');
 const { looksEncrypted } = require('../messageLimits');
 const { roleGateAllows } = require('../roleGate');
 const SUPPORTED_LANGS = ['en', 'fr', 'de', 'es', 'pl', 'ru', 'uk', 'zh', 'pt', 'fa', 'ja', 'ko'];
-const DEFAULT_OLLAMA_MODEL = 'translategemma:4b';
+const DEFAULT_OLLAMA_MODEL = 'hy-mt3:1.8b';
 const ISO3_TO_2 = { eng: 'en', fra: 'fr', fre: 'fr', deu: 'de', ger: 'de', spa: 'es', pol: 'pl', rus: 'ru', ukr: 'uk', zho: 'zh', chi: 'zh', cmn: 'zh', por: 'pt', fas: 'fa', per: 'fa', jpn: 'ja', kor: 'ko', ita: 'it', nld: 'nl', dut: 'nl', ara: 'ar', tur: 'tr', swe: 'sv', hin: 'hi', vie: 'vi', tha: 'th', ind: 'id' };
-const LANG_NAMES = { en: 'English', fr: 'French', de: 'German', es: 'Spanish', pl: 'Polish', ru: 'Russian', uk: 'Ukrainian', zh: 'Chinese', pt: 'Portuguese (Brazil)', fa: 'Persian', ja: 'Japanese', ko: 'Korean', it: 'Italian', nl: 'Dutch', ar: 'Arabic', tr: 'Turkish', sv: 'Swedish', hi: 'Hindi', vi: 'Vietnamese', th: 'Thai', id: 'Indonesian' };
-const BCP47 = { pt: 'pt-BR', zh: 'zh-Hans' };
+const LANG_NAMES = { en: 'English', fr: 'French', de: 'German', es: 'Spanish', pl: 'Polish', ru: 'Russian', uk: 'Ukrainian', zh: 'Chinese', pt: 'Portuguese (Brazil)', fa: 'Persian', ja: 'Japanese', ko: 'Korean', it: 'Italian', nl: 'Dutch', ar: 'Arabic', tr: 'Turkish', sv: 'Swedish', hi: 'Hindi', vie: 'Vietnamese', th: 'Thai', id: 'Indonesian' };
 const SKIP_TYPES = new Set(['welcome', 'notice', 'missed_call']);
 const PROFILE_PATHS = [path.join(__dirname, '../../config/translate-local.json'), path.join(__dirname, '../../config/automod-local.json')];
 const QUEUE_MAX = 77;
@@ -65,17 +64,8 @@ const parseJsonBlock = raw => {
   return JSON.parse(cleaned || 'null');
 };
 const langLabel = code => LANG_NAMES[code] || code.toUpperCase();
-const buildDetectPrompt = masked => ({
-  sys: 'Detect the language of the text. Reply only as JSON: {"lang":"xx"} where xx is the ISO 639-1 2-letter language code.',
-  usr: masked,
-});
-const buildTranslatePrompt = (masked, srcLang, targetLang) => {
-  const sName = langLabel(srcLang);
-  const tName = langLabel(targetLang);
-  const sCode = BCP47[srcLang] || srcLang;
-  const tCode = BCP47[targetLang] || targetLang;
-  return `You are a professional ${sName} (${sCode}) to ${tName} (${tCode}) translator. Your goal is to accurately convey the meaning and nuances of the original ${sName} text while adhering to ${tName} grammar, vocabulary, and cultural sensitivities.\nProduce only the ${tName} translation, without any additional explanations or commentary. Preserve every [[HT0]], [[HT1]] token verbatim. Please translate the following ${sName} text into ${tName}:\n\n\n${masked}`;
-};
+const buildDetectPrompt = masked => `Identify the language of the text below. Reply only as JSON: {"lang":"xx"} with the ISO 639-1 2-letter code.\n\n${masked}`;
+const buildTranslatePrompt = (masked, targetLang) => `Translate the following text into ${langLabel(targetLang)}. Note that you should only output the translated result without any additional explanation. Preserve every [[HT0]], [[HT1]] token verbatim:\n\n${masked}`;
 const ensureTable = db => db.exec('CREATE TABLE IF NOT EXISTS message_translations (message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE, content_hash TEXT NOT NULL, target_lang TEXT NOT NULL, source_lang TEXT NOT NULL, translated TEXT NOT NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (message_id, content_hash, target_lang)); CREATE INDEX IF NOT EXISTS idx_msg_trans_msg ON message_translations(message_id);');
 module.exports = function registerAutoTranslate({ app, verifyToken, isBanned, rateLimit, late = {}, fetchImpl = (...a) => fetch(...a), profilePaths = PROFILE_PATHS, getDbImpl = () => require('../database').getDb(), settings = null }) {
   const statusLimiter = rateLimit({ windowMs: 60 * 1000, max: 70, message: { error: 'Rate limit exceeded' } });
@@ -185,7 +175,7 @@ module.exports = function registerAutoTranslate({ app, verifyToken, isBanned, ra
       return String(d?.choices?.[0]?.message?.content || '');
     }
     if (!cfg.model) throw new Error('No Ollama model configured');
-    const r = await fetchImpl(`${cfg.origin}/api/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: cfg.model, stream: false, ...(json ? { format: 'json' } : {}), think: false, keep_alive: '15s', options: { temperature: 0, num_predict: json ? 47 : 1024 }, messages }), signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const r = await fetchImpl(`${cfg.origin}/api/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: cfg.model, stream: false, ...(json ? { format: 'json' } : {}), think: false, keep_alive: '15s', options: { temperature: 0, num_ctx: 2048, num_predict: json ? 47 : 1024 }, messages }), signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!r.ok) throw new Error(`Ollama status ${r.status}`);
     const d = JSON.parse(await r.text());
     return String(d?.message?.content || '');
@@ -205,14 +195,13 @@ module.exports = function registerAutoTranslate({ app, verifyToken, isBanned, ra
     }
     let srcLang = normLang(knownSrc);
     if (!srcLang) {
-      const det = buildDetectPrompt(masked);
-      const rawDet = await chatCall(cfg, [{ role: 'system', content: det.sys }, { role: 'user', content: det.usr }], true);
+      const rawDet = await chatCall(cfg, [{ role: 'user', content: buildDetectPrompt(masked) }], true);
       const parsed = parseJsonBlock(rawDet);
       srcLang = normLang(parsed?.lang);
       if (!srcLang) throw new Error('Could not detect source language');
     }
     if (srcLang === targetLang) return { sourceLang: srcLang, same: true, translated: '' };
-    const out = await chatCall(cfg, [{ role: 'user', content: buildTranslatePrompt(masked, srcLang, targetLang) }], false);
+    const out = await chatCall(cfg, [{ role: 'user', content: buildTranslatePrompt(masked, targetLang) }], false);
     return normalizeResult(rawText, targetLang, srcLang, out, tokens);
   };
   const readCache = (ids, targetLang) => {
