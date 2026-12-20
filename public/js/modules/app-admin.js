@@ -549,6 +549,18 @@ _applyServerSettings() {
     if (defaultLocale) {
       defaultLocale.value = this.serverSettings.default_locale || '';
     }
+    const atEnabled = document.getElementById('auto-translate-enabled');
+    if (atEnabled) atEnabled.checked = this.serverSettings.auto_translate_enabled === 'true';
+    const atLang = document.getElementById('auto-translate-default-lang');
+    if (atLang) atLang.value = this.serverSettings.auto_translate_default_lang || 'en';
+    const atProv = document.getElementById('auto-translate-provider');
+    if (atProv) atProv.value = this.serverSettings.auto_translate_provider || 'ollama';
+    const atEp = document.getElementById('auto-translate-endpoint');
+    if (atEp) atEp.value = this.serverSettings.auto_translate_endpoint || '';
+    const atModel = document.getElementById('auto-translate-model');
+    if (atModel) atModel.value = this.serverSettings.auto_translate_model || '';
+    const atKey = document.getElementById('auto-translate-api-key');
+    if (atKey) atKey.value = this.serverSettings.auto_translate_api_key || '';
     this._renderAdminThemeList();
 
     // Tunnel settings (live state, not part of Save/Cancel flow)
@@ -999,6 +1011,12 @@ _snapshotAdminSettings() {
     max_invite_uses: this.serverSettings.max_invite_uses || '0',
     default_theme: this.serverSettings.default_theme || '',
     default_locale: this.serverSettings.default_locale || '',
+    auto_translate_enabled: this.serverSettings.auto_translate_enabled || 'false',
+    auto_translate_default_lang: this.serverSettings.auto_translate_default_lang || 'en',
+    auto_translate_provider: this.serverSettings.auto_translate_provider || 'ollama',
+    auto_translate_endpoint: this.serverSettings.auto_translate_endpoint || '',
+    auto_translate_model: this.serverSettings.auto_translate_model || '',
+    auto_translate_api_key: this.serverSettings.auto_translate_api_key || '',
     published_themes: this.serverSettings.published_themes || '[]',
     custom_tos: this.serverSettings.custom_tos || '',
     role_icon_sidebar: this.serverSettings.role_icon_sidebar || 'true',
@@ -1344,6 +1362,20 @@ _saveAdminSettings() {
     this.socket.emit('update-server-setting', { key: 'default_locale', value: defaultLocale });
     changed = true;
   }
+  const atPairs = [
+    ['auto_translate_enabled', document.getElementById('auto-translate-enabled')?.checked ? 'true' : 'false', 'false'],
+    ['auto_translate_default_lang', document.getElementById('auto-translate-default-lang')?.value || 'en', 'en'],
+    ['auto_translate_provider', document.getElementById('auto-translate-provider')?.value || 'ollama', 'ollama'],
+    ['auto_translate_endpoint', document.getElementById('auto-translate-endpoint')?.value.trim() || '', ''],
+    ['auto_translate_model', document.getElementById('auto-translate-model')?.value.trim() || '', ''],
+    ['auto_translate_api_key', document.getElementById('auto-translate-api-key')?.value.trim() || '', ''],
+  ];
+  atPairs.forEach(([k, v, dflt]) => {
+    if (v !== (snap[k] || dflt)) {
+      this.socket.emit('update-server-setting', { key: k, value: v });
+      changed = true;
+    }
+  });
 
   const customTos = document.getElementById('custom-tos-input')?.value.trim() || '';
   if (customTos !== (snap.custom_tos || '')) {
@@ -1480,6 +1512,18 @@ _cancelAdminSettings() {
     if (dt) dt.value = snap.default_theme || '';
     const dl = document.getElementById('default-locale-select');
     if (dl) dl.value = snap.default_locale || '';
+    const ate = document.getElementById('auto-translate-enabled');
+    if (ate) ate.checked = snap.auto_translate_enabled === 'true';
+    const atl = document.getElementById('auto-translate-default-lang');
+    if (atl) atl.value = snap.auto_translate_default_lang || 'en';
+    const atp = document.getElementById('auto-translate-provider');
+    if (atp) atp.value = snap.auto_translate_provider || 'ollama';
+    const atep = document.getElementById('auto-translate-endpoint');
+    if (atep) atep.value = snap.auto_translate_endpoint || '';
+    const atm = document.getElementById('auto-translate-model');
+    if (atm) atm.value = snap.auto_translate_model || '';
+    const atk = document.getElementById('auto-translate-api-key');
+    if (atk) atk.value = snap.auto_translate_api_key || '';
     const ct = document.getElementById('custom-tos-input');
     if (ct) ct.value = snap.custom_tos || '';
     const rcap = document.getElementById('registration-captcha-enabled');

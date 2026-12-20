@@ -50,7 +50,7 @@ module.exports = function register(socket, ctx) {
   const { io, db, state, userHasPermission, getUserEffectiveLevel, getChannelRoleChain,
           sendPushNotifications, fireWebhookCallbacks, fireWebhookEvent, processSlashCommand,
           touchVoiceActivity, floodCheck, enforceAutomod, parseFerryTarget, ferryRelay, ferryRelayReply,
-          logAudit, messageLog, broadcastChannelLists } = ctx;
+          logAudit, messageLog, broadcastChannelLists, onMessageSaved } = ctx;
   const { slowModeTracker } = state;
   // Who deleted, for bots that hear of deletes (src/messageLog.js).
   const actingPerson = () => ({ id: socket.user.id, username: socket.user.username, displayName: socket.user.displayName });
@@ -1630,6 +1630,7 @@ module.exports = function register(socket, ctx) {
         if (slashResult.tts) message.tts = true;
 
         io.to(`channel:${code}`).emit('new-message', { channelCode: code, message });
+        onMessageSaved?.({ id: channel.id, code, is_dm: channel.is_dm, encrypted: channel.encrypted }, message.id, slashResult.content);
         sendPushNotifications(channel.id, code, channel.name, socket.user.id, socket.user.displayName,
           destructAt ? '🔥 Sent a self-destructing message' : slashResult.content, { silent: !!silent });
         fireWebhookCallbacks(channel.id, code, message);
@@ -1876,6 +1877,7 @@ module.exports = function register(socket, ctx) {
       }
 
       io.to(`channel:${code}`).emit('new-message', { channelCode: code, message });
+      onMessageSaved?.({ id: channel.id, code, is_dm: channel.is_dm, encrypted: channel.encrypted }, message.id, finalContent);
       // Burn messages must not reveal their content in push notifications:
       // the whole point is that the recipient has to actively reveal them.
       // A self-destructing message is kept out of push for the same reason: a
@@ -2461,6 +2463,7 @@ module.exports = function register(socket, ctx) {
       editedAt: new Date().toISOString()
     });
     if (cohost) topicCohostEvents.tellRoom(io, db, code, msg);
+    onMessageSaved?.({ id: channel.id, code, is_dm: channel.is_dm, encrypted: channel.encrypted }, data.messageId, newContent);
   });
 
   // ── Delete message ──────────────────────────────────────
@@ -2920,7 +2923,15 @@ module.exports = function register(socket, ctx) {
       slowMode: (_tx, _permissions, channel) => slowModeRefusal(channel.id),
     }),
   };
-  registerPolls(socket, shared);
+  // polls.js fires the webhooks once a poll is saved and sent, which is also
+  // when its text can be translated.
+  registerPolls(socket, {
+    ...shared,
+    fireWebhookCallbacks: (channelId, code, message) => {
+      onMessageSaved?.({ id: channelId, code, is_dm: 0 }, message.id, message.content);
+      fireWebhookCallbacks(channelId, code, message);
+    },
+  });
   topicCohostEvents.register(socket, ctx);
   // The shared handler makes every check and saves the title, closed and NSFW.
   // Only once it announces that are the fields above saved, so they go out in
@@ -3224,6 +3235,7 @@ module.exports = function register(socket, ctx) {
         followerIds: followers,
         ...(startedFor ? { threadStartedFor: startedFor } : {})
       });
+      onMessageSaved?.({ id: channel.id, code, is_dm: channel.is_dm, encrypted: channel.encrypted }, message.id, safeContent);
       if (startedFor) {
         sendPushNotifications(channel.id, code, channel.name, socket.user.id, socket.user.displayName,
           `Started a thread on your message: ${safeContent}`,

@@ -135,6 +135,7 @@ function setupSocketHandlers(io, db, opts = {}) {
   const botAudioManager = opts.botAudioManager || null;
   const invalidateIpBanCache = (typeof opts.invalidateIpBanCache === 'function') ? opts.invalidateIpBanCache : () => {};
   const onReferrerPolicyChange = (typeof opts.onReferrerPolicyChange === 'function') ? opts.onReferrerPolicyChange : () => {};
+  const onMessageSaved = (typeof opts.onMessageSaved === 'function') ? opts.onMessageSaved : () => {};
   // Per-member upload totals, computed by the HTTP layer that owns the
   // uploads directory. Returns empty usage when the host did not supply it.
   const getUploadUsage = (typeof opts.getUploadUsage === 'function')
@@ -2912,6 +2913,7 @@ function setupSocketHandlers(io, db, opts = {}) {
       // Idle-online oversight (flag accounts sitting connected + green + silent)
       getIdleOnlineUsers,
       onReferrerPolicyChange,
+      onMessageSaved,
       settingEffects, roleRefresh,
       // Per-member upload storage totals (#5521)
       getUploadUsage, botAudioManager, listUserSessions,

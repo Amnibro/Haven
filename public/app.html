@@ -3250,6 +3250,49 @@
               </select>
             </label>
             <small class="settings-hint" data-i18n="settings.admin.default_locale_hint">New users see Haven in this language on first visit. They can still pick their own.</small>
+            <small class="settings-group-label" style="margin-top:14px;display:block">🌐 <span data-i18n="settings.admin.auto_translate_group">Auto-Translate</span></small>
+            <label class="toggle-row" style="margin-top:6px">
+              <span data-i18n="settings.admin.auto_translate_enabled">Enable server-side auto-translation</span>
+              <input type="checkbox" id="auto-translate-enabled">
+            </label>
+            <label class="select-row" style="margin-top:8px">
+              <span data-i18n="settings.admin.auto_translate_default_lang">Owner preferred language</span>
+              <select id="auto-translate-default-lang" style="max-width:170px">
+                <option value="en">English</option>
+                <option value="fr">Français</option>
+                <option value="de">Deutsch</option>
+                <option value="es">Español</option>
+                <option value="pl">Polski</option>
+                <option value="ru">Русский</option>
+                <option value="uk">Українська</option>
+                <option value="zh">中文</option>
+                <option value="pt">Português (Brasil)</option>
+                <option value="fa">فارسی</option>
+                <option value="ja">日本語</option>
+                <option value="ko">한국어</option>
+              </select>
+            </label>
+            <label class="select-row" style="margin-top:8px">
+              <span data-i18n="settings.admin.auto_translate_provider">Translation backend</span>
+              <select id="auto-translate-provider" style="max-width:170px">
+                <option value="ollama">Ollama (local)</option>
+                <option value="libretranslate">LibreTranslate</option>
+                <option value="openai">OpenAI-compatible</option>
+              </select>
+            </label>
+            <label class="select-row" style="margin-top:8px">
+              <span data-i18n="settings.admin.auto_translate_endpoint">Endpoint URL</span>
+              <input type="text" id="auto-translate-endpoint" maxlength="500" class="settings-text-input" style="max-width:280px" placeholder="Leave blank for local config">
+            </label>
+            <label class="select-row" style="margin-top:8px">
+              <span data-i18n="settings.admin.auto_translate_model">Model</span>
+              <input type="text" id="auto-translate-model" maxlength="170" class="settings-text-input" style="max-width:280px" placeholder="Leave blank for local config">
+            </label>
+            <label class="select-row" style="margin-top:8px">
+              <span data-i18n="settings.admin.auto_translate_api_key">API key</span>
+              <input type="password" id="auto-translate-api-key" maxlength="500" class="settings-text-input" style="max-width:280px" autocomplete="off" placeholder="Optional">
+            </label>
+            <small class="settings-hint" data-i18n="settings.admin.auto_translate_hint">Translates public channel messages into your preferred language and each member's base language, with a toggle to show the original text. DMs and encrypted channels are never sent to the translator. Members enable the Auto-Translate plugin in Plugins &amp; Themes.</small>
             <label class="select-row" style="margin-top:8px">
               <span data-i18n="settings.admin.welcome_message">Welcome Message</span>
               <input type="text" id="welcome-message-input" maxlength="500" class="settings-text-input" style="max-width:280px" data-i18n-placeholder="settings.admin.welcome_message_placeholder" placeholder="e.g. Welcome {user}!">

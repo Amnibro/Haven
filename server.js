@@ -2620,6 +2620,10 @@ const automod = require('./src/routes/automodRelay')({
   app, getModUser, verifyToken, rateLimit,
   isBanned: (userId) => !!require('./src/database').getDb().prepare('SELECT 1 FROM bans WHERE user_id = ?').get(userId),
 });
+const autoTranslate = require('./src/routes/autoTranslate')({
+  app, verifyToken, rateLimit, late,
+  isBanned: (userId) => !!require('./src/database').getDb().prepare('SELECT 1 FROM bans WHERE user_id = ?').get(userId),
+});
 
 
 // ═══════════════════════════════════════════════════════════
@@ -3236,7 +3240,8 @@ socketRuntime = setupSocketHandlers(io, db, {
   getUploadUsage,
   botAudioManager,
   // Keep the Referrer-Policy cache in sync when an admin changes it.
-  onReferrerPolicyChange: (v) => { if (VALID_REFERRER_POLICIES.includes(v)) currentReferrerPolicy = v; }
+  onReferrerPolicyChange: (v) => { if (VALID_REFERRER_POLICIES.includes(v)) currentReferrerPolicy = v; },
+  onMessageSaved: autoTranslate.onMessageSaved
 });
 activityRef.engine = socketRuntime.activity;
 automod.attachSweep(io);
