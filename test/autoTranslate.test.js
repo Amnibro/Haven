@@ -35,7 +35,7 @@ const makeHarness = ({ settingsMap = {}, fetchImpl, tokens = {} } = {}) => {
   const db = makeDb();
   const routes = {};
   const emits = [];
-  const kv = new Map(Object.entries({ auto_translate_enabled: 'true', auto_translate_default_lang: 'en', auto_translate_provider: 'ollama', auto_translate_endpoint: 'http://127.0.0.1:11434', auto_translate_model: 'granite4.2:latest', auto_translate_api_key: 'sk-secret-test', ...settingsMap }));
+  const kv = new Map(Object.entries({ auto_translate_enabled: 'true', auto_translate_default_lang: 'en', auto_translate_provider: 'ollama', auto_translate_endpoint: 'http://127.0.0.1:11434', auto_translate_model: 'translategemma:4b', auto_translate_api_key: 'sk-secret-test', ...settingsMap }));
   const app = { get: (p, ...f) => { routes[`GET ${p}`] = f.at(-1); }, post: (p, ...f) => { routes[`POST ${p}`] = f.at(-1); } };
   const late = { io: { to: room => ({ emit: (ev, data) => emits.push({ room, ev, data }) }) } };
   const engine = registerAutoTranslate({
@@ -78,7 +78,7 @@ test('status endpoint hides secrets and reflects Ollama availability', async () 
   const h = makeHarness({
     fetchImpl: async url => {
       calls.push(url);
-      return { ok: true, text: async () => JSON.stringify({ models: [{ name: 'granite4.2:latest' }] }) };
+      return { ok: true, text: async () => JSON.stringify({ models: [{ name: 'translategemma:4b' }] }) };
     },
   });
   const unauth = makeRes();
@@ -87,21 +87,23 @@ test('status endpoint hides secrets and reflects Ollama availability', async () 
   const ok = makeRes();
   await h.routes['GET /api/translate/status']({ headers: { authorization: 'Bearer user2' } }, ok);
   assert.equal(ok.out.statusCode, 200);
-  assert.deepEqual(ok.out.body, { enabled: true, defaultLang: 'en', provider: 'ollama', model: 'granite4.2:latest', available: true, supportedLangs: h.engine.SUPPORTED_LANGS });
+  assert.deepEqual(ok.out.body, { enabled: true, defaultLang: 'en', provider: 'ollama', model: 'translategemma:4b', available: true, supportedLangs: h.engine.SUPPORTED_LANGS });
   assert.equal(JSON.stringify(ok.out.body).includes('sk-secret-test'), false);
   assert.equal(JSON.stringify(ok.out.body).includes('127.0.0.1'), false);
   assert.equal(calls[0], 'http://127.0.0.1:11434/api/tags');
 });
 test('batch translate enforces DM/E2E/membership/role-gate, caches, emits, and unloads', async () => {
   const calls = [];
-  let chatCalls = 0;
+  let trCalls = 0;
   const h = makeHarness({
     fetchImpl: async (url, init) => {
-      calls.push({ url, body: JSON.parse(init.body) });
+      const body = JSON.parse(init.body);
+      calls.push({ url, body });
       if (url.endsWith('/api/generate')) return { ok: true, text: async () => '{}' };
-      chatCalls++;
-      const translation = chatCalls === 1 ? 'Hey how are you? [[HT0]] [[HT1]] [[HT2]] [[HT3]] [[HT4]]' : 'Everything is great';
-      return { ok: true, text: async () => JSON.stringify({ message: { content: JSON.stringify({ sourceLang: 'pt', translation }) } }) };
+      if (body.format === 'json') return { ok: true, text: async () => JSON.stringify({ message: { content: '{"lang":"por"}' } }) };
+      trCalls++;
+      const out = trCalls === 1 ? 'Hey how are you? [[HT0]] [[HT1]] [[HT2]] [[HT3]] [[HT4]]' : 'Everything is great';
+      return { ok: true, text: async () => JSON.stringify({ message: { content: out } }) };
     },
   });
   const dm = makeRes();
@@ -163,19 +165,25 @@ test('libretranslate and openai adapters translate and handle clear-cache live a
   const oa = makeHarness({
     settingsMap: { auto_translate_provider: 'openai', auto_translate_endpoint: 'http://127.0.0.1:18807', auto_translate_model: 'local', auto_translate_api_key: 'oa-k' },
     fetchImpl: async (url, init) => {
+      const body = JSON.parse(init.body);
       assert.equal(url, 'http://127.0.0.1:18807/v1/chat/completions');
       assert.equal(init.headers.Authorization, 'Bearer oa-k');
-      return { ok: true, text: async () => JSON.stringify({ choices: [{ message: { content: '```json\n{"sourceLang":"pt","translation":"Good morning"}\n```' } }] }) };
+      const content = body.messages.length === 2 ? '{"lang":"por"}' : 'Good morning';
+      return { ok: true, text: async () => JSON.stringify({ choices: [{ message: { content } }] }) };
     },
   });
   const oaRes = await oa.engine.translateOne(oa.engine.resolveConfig(), 'Bom dia', 'en');
   assert.deepEqual(oaRes, { sourceLang: 'pt', same: false, translated: 'Good morning' });
+  const sameRes = await oa.engine.translateOne(oa.engine.resolveConfig(), 'Bom dia', 'pt', 'por');
+  assert.deepEqual(sameRes, { sourceLang: 'pt', same: true, translated: '' });
 });
 test('onMessageSaved pre-translates public messages only and plugin toggles/restores cleanly', async () => {
   const h = makeHarness({
-    fetchImpl: async url => url.endsWith('/api/generate')
-      ? { ok: true, text: async () => '{}' }
-      : { ok: true, text: async () => JSON.stringify({ message: { content: JSON.stringify({ sourceLang: 'pt', translation: 'Good morning' }) } }) },
+    fetchImpl: async (url, init) => {
+      if (url.endsWith('/api/generate')) return { ok: true, text: async () => '{}' };
+      const body = JSON.parse(init.body);
+      return { ok: true, text: async () => JSON.stringify({ message: { content: body.format === 'json' ? '{"lang":"pt"}' : 'Good morning' } }) };
+    },
   });
   h.engine.onMessageSaved({ id: 11, code: 'dm1', is_dm: 1, encrypted: 0 }, 103, 'bom dia');
   h.engine.onMessageSaved({ id: 12, code: 'sec', is_dm: 0, encrypted: 1 }, 104, 'bom dia');
