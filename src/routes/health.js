@@ -6,6 +6,9 @@ module.exports = function registerHealth({ app }) {
     res.set('Access-Control-Allow-Origin', '*');
     res.set('Cross-Origin-Resource-Policy', 'cross-origin');
     res.set('Vary', 'Origin');
+    res.set('Access-Control-Expose-Headers', 'X-License, X-Source-URL');
+    res.set('X-License', 'AGPL-3.0');
+    res.set('X-Source-URL', 'https://github.com/Amnibro/Haven/tree/amni/live');
     let name = process.env.SERVER_NAME || 'Haven';
     let icon = null;
     let fingerprint = null;
@@ -23,9 +26,7 @@ module.exports = function registerHealth({ app }) {
       status: 'online',
       name,
       icon,
-      fingerprint,
-      license: 'AGPL-3.0',
-      sourceUrl: 'https://github.com/Amnibro/Haven/tree/amni/live'
+      fingerprint
     });
   });
 };

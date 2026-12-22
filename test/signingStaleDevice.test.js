@@ -45,7 +45,8 @@ function next(sock, events, ms = 4000) {
     function cleanup() { clearTimeout(t); handlers.forEach(([e, h]) => sock.off(e, h)); }
   });
 }
-const jwk = (x) => ({ kty: 'EC', crv: 'P-256', x, y: `y${x}` });
+const half = (s) => s.padEnd(43, 'A');
+const jwk = (x) => ({ kty: 'EC', crv: 'P-256', x: half(x), y: half(`y${x}`) });
 const ask = async (sock, emit, data, events) => { const p = next(sock, events); sock.emit(emit, data); return p; };
 const account = async (sock) => (await ask(sock, 'get-encrypted-key', undefined, ['encrypted-key-result'])).data;
 
@@ -85,7 +86,7 @@ test('a device with an outdated encryption key cannot replace the signing key or
   assert.equal(r.data.stale, true);
   assert.equal((await ask(stale, 'store-signing-backup', { backup: 'backup-rogue' }, ['signing-backup-stored', 'error-msg'])).event, 'error-msg');
   const after = await account(healthy);
-  assert.equal(after.signingKey.x, 'stale1S1', 'the pinned signing key is unchanged');
+  assert.equal(after.signingKey.x, half('stale1S1'),'the pinned signing key is unchanged');
   assert.equal(after.signingBackup, 'backup-S1', 'the backup is unchanged');
   healthy.close(); stale.close();
 });
@@ -101,7 +102,7 @@ test('an older app that syncs is still held to the pinned key, on any connection
   // The app reconnects while signing in, so the request can come on another connection.
   const again = await connect(u.token);
   assert.equal((await ask(again, 'publish-signing-key', { jwk: jwk('later'), backup: 'backup-later', force: true, rid: 'l2' }, ['signing-key-published', 'signing-key-conflict'])).event, 'signing-key-conflict');
-  assert.equal((await account(healthy)).signingKey.x, 'stale2S1');
+  assert.equal((await account(healthy)).signingKey.x, half('stale2S1'));
   // Using the pinned key needs nothing from the server, so the synced app works.
   // A new app names the key it now holds and is judged by that.
   assert.equal((await ask(stale, 'publish-signing-key', { jwk: jwk('stale2S1'), rid: 'm' }, ['signing-key-published', 'signing-key-conflict'])).event, 'signing-key-published');
@@ -125,7 +126,7 @@ test('an explicit key reset still replaces the signing key, from old apps too', 
   const r = await ask(healthy, 'publish-signing-key', { jwk: jwk('reset1S2'), backup: 'backup-S2', force: true, rid: 'c' }, ['signing-key-published', 'signing-key-conflict']);
   assert.equal(r.event, 'signing-key-published');
   const after = await account(healthy);
-  assert.equal(after.signingKey.x, 'reset1S2');
+  assert.equal(after.signingKey.x, half('reset1S2'));
   assert.equal(after.signingBackup, 'backup-S2');
   healthy.close();
 });
