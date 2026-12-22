@@ -14,7 +14,7 @@ const db = new Database(':memory:');
 db.exec(`
   CREATE TABLE server_settings (key TEXT PRIMARY KEY, value TEXT);
   CREATE TABLE channels (id INTEGER PRIMARY KEY, code TEXT);
-  CREATE TABLE messages (id INTEGER PRIMARY KEY, channel_id INTEGER, user_id INTEGER, content TEXT, is_archived INTEGER DEFAULT 0);
+  CREATE TABLE messages (id INTEGER PRIMARY KEY, channel_id INTEGER, user_id INTEGER, content TEXT, e2e_files TEXT, is_archived INTEGER DEFAULT 0);
   CREATE TABLE upload_ownership (rel_path TEXT PRIMARY KEY, user_id INTEGER, bytes INTEGER, scope TEXT);
   CREATE TABLE users (id INTEGER PRIMARY KEY, avatar TEXT, border TEXT, banner TEXT);
   CREATE TABLE user_personas (avatar TEXT);

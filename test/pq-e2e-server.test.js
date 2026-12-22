@@ -32,7 +32,8 @@ const next = (sock, events, ms = 4000) => new Promise((res) => {
   const hs = events.map((e) => { const h = (data) => { clean(); res({ event: e, data }); }; sock.on(e, h); return [e, h]; });
   function clean() { clearTimeout(t); hs.forEach(([e, h]) => sock.off(e, h)); }
 });
-const jwk = (x) => ({ kty: 'EC', crv: 'P-256', x, y: `y${x}` });
+const half = (s) => s.padEnd(43, 'A');
+const jwk = (x) => ({ kty: 'EC', crv: 'P-256', x: half(x), y: half(`y${x}`) });
 const b64 = (u) => Buffer.from(u).toString('base64');
 test.before(async () => {
   fs.mkdirSync(DATA, { recursive: true });
