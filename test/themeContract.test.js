@@ -355,6 +355,12 @@ test('bundled themes leave channel list spacing to Haven and the active layout',
   }
 });
 
+test('bundled themes leave the official message label visible', () => {
+  for (const file of fs.readdirSync(path.join(ROOT, 'themes')).filter(name => name.endsWith('.theme.css'))) {
+    assert.doesNotMatch(read(`themes/${file}`), /\.message-input-area::?before/, `${file} draws over the official message label`);
+  }
+});
+
 test('core semantic fills use their paired foreground tokens', () => {
   const tokenPairs = new Map([
     ['--accent', '--accent-text'],
