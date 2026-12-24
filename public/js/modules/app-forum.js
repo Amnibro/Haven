@@ -675,7 +675,7 @@ _showForumTopicContextMenu(e, msg) {
     } else if (action === 'close' || action === 'reopen') {
       this._forumSetClosed(msg, action === 'close');
     } else if (action === 'nsfw' || action === 'unnsfw') {
-      this.socket.emit('set-topic-meta', { messageId: msgId, title: msg.title || this._forumTitleOf(msg), tags: Array.isArray(msg.tags) ? msg.tags : [], nsfw: action === 'nsfw' });
+      this.socket.emit('set-topic-meta', { messageId: msgId, title: msg.title || this._forumTitleOf(msg), tags: Array.isArray(msg.tags) ? msg.tags : [], nsfw: action === 'nsfw', requestStatus: msg.request_status || null, topicKind: msg.topic_kind || null, subtasks: this._forumParseSubtasks(msg.subtasks) });
     } else if (action === 'move') {
       this._forumShowMovePicker([msg.id]);
     } else if (action === 'select') {

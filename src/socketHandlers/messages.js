@@ -2328,12 +2328,17 @@ module.exports = function register(socket, ctx) {
 
   // The topic fields the shared set-topic-meta handler (forumTopics.js) does
   // not know: free-form tags, status, kind and subtasks. All but the tags
-  // change only when the editor sent them. Answers what the topic now holds.
-  function saveTopicFields(messageId, data) {
-    const tags = parseTopicTagList(data.tags);
-    if (tags.length) {
-      absorbForumTags(db.prepare('SELECT c.id, c.forum_tags FROM messages m JOIN channels c ON c.id = m.channel_id WHERE m.id = ?').get(messageId), tags);
-    }
+  // change only when the editor sent them. New tags come from an editor that
+  // knows these fields or from a moderator; any other edit keeps the forum's
+  // own tags, already picked by the shared handler. Answers what the topic now
+  // holds, leaving out a field that is neither set nor sent.
+  function saveTopicFields(messageId, data, knownTags) {
+    const channel = db.prepare('SELECT c.id, c.forum_tags FROM messages m JOIN channels c ON c.id = m.channel_id WHERE m.id = ?').get(messageId);
+    const sent = (key) => data[key] !== undefined;
+    const mayAddTags = ['requestStatus', 'topicKind', 'subtasks'].some(sent)
+      || !!socket.user.isAdmin || !!userHasPermission(socket.user.id, 'delete_message', channel.id);
+    const tags = mayAddTags ? parseTopicTagList(data.tags) : knownTags;
+    absorbForumTags(channel, tags);
     const requestStatus = parseRequestStatus(data.requestStatus);
     const topicKind = parseTopicKind(data.topicKind);
     db.prepare('UPDATE messages SET tags = ? WHERE id = ?').run(tags.length ? JSON.stringify(tags) : null, messageId);
@@ -2344,11 +2349,14 @@ module.exports = function register(socket, ctx) {
       db.prepare('UPDATE messages SET subtasks = ? WHERE id = ?').run(subtasks.length ? JSON.stringify(subtasks) : null, messageId);
     }
     const row = db.prepare('SELECT request_status, topic_kind, subtasks FROM messages WHERE id = ?').get(messageId) || {};
+    const status = parseRequestStatus(row.request_status);
+    const kind = parseTopicKind(row.topic_kind);
+    const subtasks = parseSubtasks(row.subtasks);
     return {
       tags,
-      request_status: parseRequestStatus(row.request_status),
-      topic_kind: parseTopicKind(row.topic_kind),
-      subtasks: parseSubtasks(row.subtasks),
+      ...((status || sent('requestStatus')) && { request_status: status }),
+      ...((kind || sent('topicKind')) && { topic_kind: kind }),
+      ...((subtasks.length || sent('subtasks')) && { subtasks }),
     };
   }
 
@@ -2944,7 +2952,7 @@ module.exports = function register(socket, ctx) {
       to: (room) => ({
         emit(event, update) {
           try {
-            fields = saveTopicFields(update.messageId, data);
+            fields = saveTopicFields(update.messageId, data, update.tags);
           } catch (err) {
             console.error('set-topic-meta error:', err);
             socket.emit('error-msg', 'Failed to update the topic');
