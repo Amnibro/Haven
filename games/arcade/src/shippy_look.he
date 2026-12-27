@@ -460,7 +460,12 @@ build():
 	s3d::forget()
 	gltf::reset()
 	SPARKS = gfx::driver() != "webgl2"
-	if SPARKS: sparks::init(700)
+	if SPARKS:
+		sparks::init(700)
+		sparks::clear()
+		sparks::gravity = pt(0.0, -9.8, 0.0)
+		sparks::ground = 0.0
+		sparks::drag = 0.7
 	grime := grime_texture()
 	sky := sky_texture()
 	for k 8:

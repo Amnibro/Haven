@@ -16,6 +16,11 @@ var BALLQ = linalg::quat_identity()
 var LASTX real = 0.0
 var LASTY real = 0.0
 var ROLLED = false
+var GONE real = 0.0
+var INX real = 0.0
+var INY real = 0.0
+var INZ real = 0.0
+var RATTLE real = -9.0
 var DOTS int[30] = [-1; 30]
 var ARROW int = -1
 var PUTTER int = -1
@@ -1116,6 +1121,13 @@ dots_items():
 	ctri(tip, notch, c3(-0.02, 0.0, 0.055), up, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, w, w, w, v0)
 	ARROW = put(seal(v0, i0, arrow_mat()), c3(0.0, 0.0, 0.0))
 	pool_look::hide(ARROW);
+rod(cc float3, r real, hl real, col float3, ax float3, dv float3, az float3, v0 int):
+	rx := linalg::unit3(ax + az)
+	rz := linalg::unit3(az - ax)
+	lbox(cc, ax, dv, az, r, hl, r * 0.42, col, col, col, v0)
+	lbox(cc, ax, dv, az, r * 0.42, hl, r, col, col, col, v0)
+	lbox(cc, rx, dv, rz, r, hl * 0.999, r * 0.42, col, col, col, v0)
+	lbox(cc, rx, dv, rz, r * 0.42, hl * 0.999, r, col, col, col, v0)
 putter_asset() int:
 	v0 := gltf::verts.len / gltf::VERTEX_FLOATS
 	i0 := gltf::indices.len
@@ -1130,9 +1142,11 @@ putter_asset() int:
 	ax := linalg::unit3(linalg::cross3(dv, ez))
 	az := linalg::cross3(ax, dv)
 	sc := linalg::v3(0.8, 0.82, 0.86)
-	lbox(hp + pool_look::sc3(dv, 0.425), ax, dv, az, 0.0055, 0.425, 0.0055, sc, sc, sc, v0)
+	rod(hp + pool_look::sc3(dv, 0.425), 0.0055, 0.425, sc, ax, dv, az, v0)
 	gc := linalg::v3(0.1, 0.11, 0.13)
-	lbox(hp + pool_look::sc3(dv, 0.71), ax, dv, az, 0.01, 0.14, 0.01, gc, gc, gc, v0)
+	rod(hp + pool_look::sc3(dv, 0.71), 0.0115, 0.14, gc, ax, dv, az, v0)
+	for i in 4: rod(hp + pool_look::sc3(dv, 0.6 + 0.07 * i), 0.0121, 0.0025, fc, ax, dv, az, v0)
+	rod(hp + pool_look::sc3(dv, 0.853), 0.0127, 0.004, sc, ax, dv, az, v0)
 	seal(v0, i0, M_METAL)
 pulse_one(item int, mt gltf::Material, k real):
 	if item < 0: return
@@ -1148,7 +1162,7 @@ flag_wave(now real):
 	if FLAG[0] < 0: return
 	hp ~= c3(FLAG_X, FLAG_Z - 0.005, -FLAG_Y)
 	for k 4:
-		hd := 0.7 + 0.35 * sin(now * 3.2) - k * 0.9 * (k + 1) / 4.0
+		hd := 0.7 + 0.35 * sin(now * 3.2) + 0.77 * exp(-4.0 * (now - RATTLE)) * sin((now - RATTLE) * 41.0) - k * 0.9 * (k + 1) / 4.0
 		s3d::place(FLAG[k], linalg::compose(hp, pool_look::yaw_q(hd), linalg::v3(1.0, 1.0, 1.0)))
 		hp = hp + c3(0.055 * cos(hd), 0.0, -0.055 * sin(hd))
 floor_mat(c int) gltf::Material:
@@ -1196,6 +1210,8 @@ build(h golf::Hole&):
 	pool_look::hide(PUTTER)
 	dressing()
 	lights(ST)
+	pool_look::chips_on(7.0, 0.9)
+	RATTLE = -9.0
 	BALLQ = linalg::quat_identity()
 	ROLLED = false
 sync(h golf::Hole&, b golf::Ball&, now real):
@@ -1213,9 +1229,21 @@ sync(h golf::Hole&, b golf::Ball&, now real):
 	LASTX = b.x
 	LASTY = b.y
 	ROLLED = true
-	s3d::place(BALL, linalg::compose(pool_look::rpt(b.x, b.y, b.z), BALLQ, linalg::v3(1.0, 1.0, 1.0)))
+	if b.mode == 0:
+		GONE = now
+		INX = b.x
+		INY = b.y
+		INZ = b.z
+	g := now - GONE
+	into := if b.mode == 1 { pool_look::sstep(0.0, 0.17, g) } else { 0.0 }
+	swirl := if b.mode == 1 { 0.017 * into * max(0.0, 1.0 - g / 0.4) } else { 0.0 }
+	bx := INX + (b.x - INX) * into + swirl * cos(27.0 * g)
+	by := INY + (b.y - INY) * into + swirl * sin(27.0 * g)
+	fall := max(0.0, g - 0.1)
+	bz := if b.mode == 1 { INZ - 1.9 * fall * fall } else if b.mode == 2 && b.lost != golf::VOID { b.z - 0.27 * g } else { b.z }
+	s3d::place(BALL, linalg::compose(pool_look::rpt(bx, by, bz), BALLQ, linalg::v3(1.0, 1.0, 1.0)))
 	pool_look::show(BALL)
-	if b.mode == 1: pool_look::hide(BALL)
+	if g > 0.45: pool_look::hide(BALL)
 	if MVI.len == h.movers.len:
 		for k h.movers.len:
 			mv := h.movers[k]
@@ -1284,7 +1312,7 @@ aim(b golf::Ball&, ang real, power real, on bool):
 	am.emissive = pool_look::sc3(heat(power), 1.5)
 	s3d::recolor(ARROW, 0, am)
 	pool_look::show(ARROW)
-putter(b golf::Ball&, ang real, pull real, on bool):
+putter(b golf::Ball&, ang real, pull real, lift real, on bool):
 	if !on:
 		pool_look::hide(PUTTER)
 		return
@@ -1296,7 +1324,7 @@ putter(b golf::Ball&, ang real, pull real, on bool):
 		p := HOLE.pieces[b.piece]
 		slope = p.b * cx + p.c * cy
 	q := linalg::qmul(pool_look::yaw_q(ang), linalg::qaxis(linalg::v3(0.0, 0.0, 1.0), atan(slope) as f32))
-	s3d::place(PUTTER, linalg::compose(pool_look::rpt(b.x - cx * back, b.y - cy * back, b.z - golf::BR), q, linalg::v3(1.0, 1.0, 1.0)))
+	s3d::place(PUTTER, linalg::compose(pool_look::rpt(b.x - cx * back, b.y - cy * back, b.z - golf::BR + lift), q, linalg::v3(1.0, 1.0, 1.0)))
 	pool_look::show(PUTTER)
 focus_for(h golf::Hole&, aspect real) float3, float3:
 	ux ~= h.cup_x - h.tee_x

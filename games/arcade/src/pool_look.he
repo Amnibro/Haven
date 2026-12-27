@@ -7,6 +7,15 @@ use gfx.shapes
 use gfx.scene3d
 use gfx.linalg
 use gfx
+CHIP_N := 34
+CONFETTI := 7
+struct Chip { p float3, v float3, life real, max real, size real, floor real, spin real }
+var CHIPS Chip[>..] = []
+var CHIPSET int[10] = [-1; 10]
+var NEXT int[10] = [0; 10]
+var GRAINS int = 7
+var FALL real = 9.8
+var DRAG real = 0.0
 var BALLS int[16] = [-1; 16]
 var CUE int = -1
 var GUIDE int[4] = [-1; 4]
@@ -709,6 +718,7 @@ build(cloth int):
 	s3d::add(diamonds(mp))
 	room()
 	lights()
+	chips_on(0.7, 2.1)
 	for n 16:
 		mb ~= shapes::material(linalg::v3(1.0, 1.0, 1.0), 0.0, 0.14)
 		mb.base = linalg::col(1.0, 1.0, 1.0, 1.0)
@@ -737,6 +747,47 @@ hide(item int):
 show(item int):
 	s3d::items[item].visible = true
 yaw_q(a real) linalg::Quat: linalg::qaxis(linalg::v3(0.0, 1.0, 0.0), a as f32)
+chips_on(fall real, drag real):
+	FALL = fall
+	DRAG = drag
+	CHIPS.clear()
+	tone(r real, g real, b real, rough real, glow real) gltf::Material:
+		m ~= shapes::material(linalg::v3(1.0, 1.0, 1.0), 0.0, rough as f32)
+		m.base = linalg::col(r as f32, g as f32, b as f32, 1.0)
+		m.emissive = linalg::v3((r * glow) as f32, (g * glow) as f32, (b * glow) as f32)
+		m
+	mats := [tone(0.06, 0.3, 0.05, 0.9, 0.0), tone(0.5, 0.33, 0.14, 0.95, 0.0), tone(0.75, 0.9, 1.0, 0.2, 0.15), tone(0.42, 0.39, 0.35, 0.9, 0.0), tone(0.5, 0.78, 0.95, 0.07, 0.2), tone(1.0, 0.27, 0.03, 0.7, 3.5), tone(0.13, 0.3, 0.62, 0.95, 0.0), tone(1.0, 0.62, 0.05, 0.5, 0.2), tone(0.95, 0.12, 0.35, 0.5, 0.2), tone(0.08, 0.55, 0.95, 0.5, 0.2)]
+	gone gfx::mat4[>..] ~= []
+	for n CHIP_N: gone.push(linalg::compose(linalg::v3(0.0, -7.0, 0.0), linalg::quat_identity(), linalg::v3(0.0001, 0.0001, 0.0001)))
+	for m, k mats:
+		one := linalg::v3(1.0, 1.0, 1.0)
+		CHIPSET[k] = s3d::add_instances(if k >= CONFETTI { shapes::cube(one, m) } else { shapes::sphere(1.0, 10, 7, m) }, gone)
+		NEXT[k] = 0
+		for n CHIP_N: CHIPS.push(Chip{linalg::v3(0.0, -7.0, 0.0), linalg::v3(0.0, 0.0, 0.0), 0.0, 1.0, 0.0, 0.0, 0.0});
+puff(p float3, dir float3, n int, speed real, spread real, life real, kind int, size real):
+	if CHIPS.len == 0: return
+	for i n:
+		a := TAU * pool::rng(GRAINS)
+		r := spread * sqrt(pool::rng(GRAINS))
+		k := 0.55 + 0.6 * pool::rng(GRAINS)
+		v := linalg::v3((speed * (dir.x * k + r * cos(a))) as f32, (speed * dir.y * k) as f32, (speed * (dir.z * k + r * sin(a))) as f32)
+		z := size * (0.5 + 0.6 * pool::rng(GRAINS))
+		CHIPS[kind * CHIP_N + NEXT[kind]] = Chip{p, v, life * (0.7 + 0.3 * pool::rng(GRAINS)), life, z, if kind == 4 || kind == 5 { -9.0 } else { p.y + 0.4 * z }, a}
+		NEXT[kind] = (NEXT[kind] + 1) % CHIP_N
+chips(dt real):
+	for &c, i CHIPS:
+		if c.life <= 0.0: continue
+		c.life -= dt
+		keep := exp(-DRAG * dt)
+		c.v = linalg::v3((c.v.x * keep) as f32, (c.v.y * keep - FALL * dt) as f32, (c.v.z * keep) as f32)
+		c.p = linalg::v3((c.p.x + c.v.x * dt) as f32, (c.p.y + c.v.y * dt) as f32, (c.p.z + c.v.z * dt) as f32)
+		if c.p.y < c.floor:
+			c.p = linalg::v3(c.p.x, c.floor as f32, c.p.z)
+			c.v = linalg::v3(c.v.x * 0.5, c.v.y * -0.3, c.v.z * 0.5)
+		z := if c.life > 0.0 { c.size * min(1.0, 3.0 * c.life / c.max) } else { 0.0001 }
+		paper := i >= CONFETTI * CHIP_N
+		q := if paper { linalg::qaxis(linalg::unit3(linalg::v3(cos(c.spin) as f32, 0.4, sin(c.spin) as f32)), (c.spin + 13.0 * c.life) as f32) } else { linalg::quat_identity() }
+		s3d::set_instance(CHIPSET[i / CHIP_N], i % CHIP_N, linalg::compose(c.p, q, linalg::v3(z as f32, (z * (if paper { 0.12 } else { 1.0 })) as f32, z as f32)))
 sync(g pool::Game&, now real):
 	one := linalg::v3(1.0, 1.0, 1.0)
 	for i g.balls.len:
@@ -846,16 +897,15 @@ hand(g pool::Game&, x real, y real, on bool):
 	item := if pool::can_place(g, x, y) { HAND } else { BAD }
 	s3d::place(item, linalg::compose(rpt(x, y, 0.0012), linalg::quat_identity(), linalg::v3(1.0, 1.0, 1.0)))
 	show(item)
-cue(g pool::Game&, ang real, pull real, sx real, sy real, on bool):
+cue(ax real, ay real, ang real, pull real, sx real, sy real, lift real, on bool):
 	if !on:
 		hide(CUE)
 		return
-	c := g.balls[0]
 	d := linalg::v3(cos(ang) as f32, 0.0, (-sin(ang)) as f32)
 	up := linalg::v3(0.0, 1.0, 0.0)
 	right := linalg::cross3(d, up)
 	k := sqrt(max(0.05, 1.0 - sx * sx - sy * sy))
-	contact := rpt(c.x, c.y, pool::R) + sc3(right, linalg::f(sx * pool::R)) + sc3(up, linalg::f(sy * pool::R)) - sc3(d, linalg::f(pool::R * k))
+	contact := rpt(ax, ay, pool::R + lift) + sc3(right, linalg::f(sx * pool::R)) + sc3(up, linalg::f(sy * pool::R)) - sc3(d, linalg::f(pool::R * k))
 	tip := contact - sc3(d, linalg::f(pull + 0.004))
 	q := linalg::qmul(linalg::qaxis(up, linalg::f(ang + PI)), linalg::qaxis(linalg::v3(0.0, 0.0, 1.0), 0.07))
 	s3d::place(CUE, linalg::compose(tip, q, linalg::v3(1.0, 1.0, 1.0)))

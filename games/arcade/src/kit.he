@@ -38,6 +38,10 @@ var LABELS Label[>..] = []
 var TAKEN bool = false
 var DIM real = 0.0
 var CLICK bool = false
+var REL_T real = -9.0
+var OPEN_F int = -9
+var OPEN_K real = 1.0
+var FADE real = 0.0
 INK := float4{0.96, 0.97, 1.0, 1.0}
 MUTED := float4{0.7, 0.74, 0.82, 1.0}
 GLASS := float4{0.05, 0.07, 0.11, 0.84}
@@ -105,6 +109,9 @@ begin(w real, h real, now real):
 	R ~= 1.0
 	if gfx::WPW > 0 && gfx::WW > 0: R = (gfx::WPW as real) / (gfx::WW as real)
 	U = R * clamp(min(w, h) / R / 720.0, 0.9, 1.4)
+	step := clamp(now - NOW, 0.0, 0.05)
+	FADE = max(0.0, FADE - step / 0.42)
+	OPEN_K = min(1.0, OPEN_K + step / 0.2)
 	NOW = now
 	PRESSED = false
 	RELEASED = false
@@ -139,6 +146,7 @@ begin(w real, h real, now real):
 			if FINGER != -1 && (FINGER == -2 || !finger_present(FINGER)):
 				release()
 				FINGER = -1
+	if RELEASED: REL_T = NOW
 	if RELEASED && MOVED < 14.0 * U && (NOW - PRESS_T < 0.4 || FRAME - PRESS_F <= 2): TAPPED = true
 	fs := gfx::fingers()
 	if fs.len >= 2:
@@ -299,6 +307,18 @@ emit(vs TextVtx[>..]&, l Label):
 		off := max(1.0, 0.07 * l.px)
 		pass(off / 2.0, off, float4{0.0, 0.0, 0.0, 0.42 * l.color.w})
 	pass(0.0, 0.0, l.color);
+buzz(ms int): if TOUCH: print("ARCADE_BUZZ ", ms);
+squash(x real, y real, w real, h real) real:
+	if SX < x || SX >= x + w || SY < y || SY >= y + h: return 0.0
+	t := NOW - REL_T
+	if DOWN && inside(x, y, w, h): return min(1.0, (NOW - PRESS_T) / 0.07)
+	if !DOWN && t >= 0.0 && t < 0.4: return exp(-14.0 * t) * cos(31.0 * t)
+	0.0
+popped() real:
+	if FRAME - OPEN_F > 2: OPEN_K = 0.0
+	OPEN_F = FRAME
+	e := 1.0 - OPEN_K
+	1.0 - e * e * e
 button(x real, y real, w real, h real, label const byte[:], kind int) bool:
 	inb := inside(x, y, w, h)
 	lift f32 ~= 0.0
@@ -309,18 +329,24 @@ button(x real, y real, w real, h real, label const byte[:], kind int) bool:
 	if kind == 2: base = float4{0.23, 0.18, 0.47, 0.97}
 	fill := float4{base.x + lift, base.y + lift, base.z + lift, base.w}
 	radius := min(12.0 * U, h / 2.0)
-	if kind == 0: ring(x, y, w, h, fill, LINE, U, radius)
-	else if kind == 2: ring(x, y, w, h, fill, PRIMARY, 1.5 * U, radius)
-	else: box(x, y, w, h, fill, radius)
+	q := squash(x, y, w, h)
+	qx := x + q * 4.0 * U
+	qy := y + q * 2.2 * U
+	qw := w - q * 8.0 * U
+	qh := h - q * 4.4 * U
+	if kind == 0: ring(qx, qy, qw, qh, fill, LINE, U, radius)
+	else if kind == 2: ring(qx, qy, qw, qh, fill, PRIMARY, 1.5 * U, radius)
+	else: box(qx, qy, qw, qh, fill, radius)
 	size ~= BODY
 	if h < 40.0 * U: size = SMALL
 	tw := text_w(label, size)
 	room := w - 24.0 * U
 	if tw > room && tw > 0.0: size = size * room / tw
-	text(x, y, w, h, label, size, INK, 1)
+	text(x, y, w, h, label, size * (1.0 - 0.05 * q), INK, 1)
 	pressed_in(x, y, w, h)
 	if tapped_in(x, y, w, h):
 		CLICK = true
+		buzz(7)
 		return true
 	return false
 clicked() bool:
@@ -334,17 +360,18 @@ menu_button() bool:
 	lift f32 ~= 0.0
 	if DOWN && inside(x, y, s, s): lift = 0.07
 	fill := float4{GLASS.x + lift, GLASS.y + lift, GLASS.z + lift, GLASS.w}
-	ring(x, y, s, s, fill, LINE, U, 12.0 * U)
+	q := squash(x, y, s, s) * 2.5 * U
+	ring(x + q, y + q, s - 2.0 * q, s - 2.0 * q, fill, LINE, U, 12.0 * U)
 	for j 3: box(x + (s - 18.0 * U) / 2.0, y + s / 2.0 + ((j as real) - 1.0) * 7.0 * U - 1.25 * U, 18.0 * U, 2.5 * U, INK, 1.25 * U)
 	return pressed_in(x, y, s, s)
 dim(a real):
 	ROOT = hud::node(-1)
 	ROOTS.push(ROOT)
-	box(0.0, 0.0, W, H, float4{0.0, 0.0, 0.0, (a * 0.58) as f32}, 0.0)
+	box(0.0, 0.0, W, H, float4{0.0, 0.0, 0.0, (a * 0.58 * popped()) as f32}, 0.0)
 	DIM = a;
 panel(w real, h real) real, real:
 	x := (W - w) / 2.0
-	y := (H - h) / 2.0
+	y := (H - h) / 2.0 + (1.0 - popped()) * 27.0 * U
 	ring(x, y, w, h, PANEL, LINE, U, 20.0 * U)
 	return x, y
 sheet(title const byte[:], n int) real, real, real:
@@ -382,6 +409,10 @@ heat(p real) float4:
 	m := t as f32
 	return float4{a.x + (b.x - a.x) * m, a.y + (b.y - a.y) * m, a.z + (b.z - a.z) * m, a.w + (b.w - a.w) * m}
 draw(target gfx::Texture):
+	if FADE > 0.0:
+		ROOT = hud::node(-1)
+		ROOTS.push(ROOT)
+		box(0.0, 0.0, W, H, float4{0.03, 0.05, 0.08, (FADE * FADE * (3.0 - 2.0 * FADE)) as f32}, 0.0)
 	for r ROOTS: hud::layout_root(r, 0.0, 0.0, W as f32, H as f32)
 	for r ROOTS:
 		for q ROOTS: hud::N[q].visible = q == r

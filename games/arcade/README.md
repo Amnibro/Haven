@@ -12,7 +12,7 @@ Source for the page in `public/games/arcade/`. The games are written in [Helium]
 
 ## Build
 
-The page needs Helium branch [`haven-arcade`](https://github.com/Amnibro/helium/tree/haven-arcade) (commit `9adeadfe`). Build Helium's compiler with `hc/bootstrap.sh` (it writes `build/hcn`), then, with that checkout as `helium` next to this folder's `src` as `arcade`:
+The page needs Helium [`main`](https://github.com/Amnibro/helium) (commit `b4fb4f7e` or newer). Build Helium's compiler with `hc/bootstrap.sh` (it writes `build/hcn`), then, with that checkout as `helium` next to this folder's `src` as `arcade`:
 
     HC_LIB=helium/hc/lib helium/build/hcn build --web -DGS_WEB_MOVE=1 arcade/arcade.he -o out/arcade.wasm
 

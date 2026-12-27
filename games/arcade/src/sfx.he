@@ -13,12 +13,34 @@ TAP := 8
 WIN := 9
 LOSE := 10
 WHOOSH := 11
+BOING := 12
+SIZZLE := 13
+CHALK := 14
+PLUNGE := 15
+GULLY := 16
+SWISH := 17
+COUNT := 18
+LOOP_RATE := 24000
+FELT := 0
+TURF := 1
+GRAIN := 2
+FROST := 3
+CLUB := 4
+MEADOW := 5
+HARBOR := 6
 var ON bool = false
 var MUTED bool = false
 var VOLUME real = 0.8
 var SOUNDS audio::Sound[>..] = []
 var SEED int = 7
-var LAST real[12] = [-100.0; 12]
+var LAST real[18] = [-100.0; 18]
+var LOOPS audio::Sound[>..] = []
+var ROLLV audio::Voice
+var ROLLK int = -1
+var ROLLL real = 0.0
+var AMBV audio::Voice
+var AMBK int = -1
+var AMBL real = 0.0
 var NOW real = 0.0
 noise() real:
 	x uint ~= SEED as! uint
@@ -42,10 +64,76 @@ duration(id int) real:
 	if id == TAP: return 0.04
 	if id == WIN: return 0.9
 	if id == LOSE: return 0.7
+	if id == BOING: return 0.42
+	if id == SIZZLE: return 1.1
+	if id == CHALK: return 0.34
+	if id == PLUNGE: return 0.9
+	if id == GULLY: return 1.2
+	if id == SWISH: return 0.2
 	0.35
 click(t real, pitch real, amp real) real:
 	if t < 0.0: return 0.0
 	amp * ((0.55 * tone(t, 3150.0 * pitch) + 0.3 * tone(t, 4730.0 * pitch) + 0.12 * tone(t, 7080.0 * pitch)) * env(t, 0.0004, 0.017) + 0.35 * noise() * env(t, 0.0002, 0.0018))
+fract_of(x real) real: x - floor(x)
+bed(kind int) f32[>..]:
+	secs := if kind >= CLUB { 7.0 } else { 1.4 }
+	n := (secs * (LOOP_RATE as real)) as int
+	fade := LOOP_RATE / 4
+	tmp real[>..] ~= []
+	lp ~= 0.0
+	lq ~= 0.0
+	hp ~= 0.0
+	call(t real, at real, f real, up real, ln real) real:
+		u := t - at
+		if u < 0.0 || u > ln: return 0.0
+		sin(TAU * (f * u + up * u * u)) * sin(PI * u / ln)
+	for i n + fade:
+		t := (i as real) / (LOOP_RATE as real)
+		w := TAU * t / secs
+		x := noise()
+		v ~= 0.0
+		if kind == FELT:
+			lp += 0.05 * (x - lp)
+			lq += 0.05 * (lp - lq)
+			v = 5.0 * lq + 0.05 * (x - lp)
+		if kind == TURF:
+			lp += 0.3 * (x - lp)
+			lq += 0.07 * (lp - lq)
+			v = 1.3 * (lp - lq) * (0.75 + 0.25 * sin(w * 9.0))
+		if kind == GRAIN:
+			lp += 0.5 * (x - lp)
+			v = 0.55 * (x - lp) + (if noise() > 0.99 { 0.5 * noise() } else { 0.0 })
+		if kind == FROST:
+			lp += 0.09 * (x - lp)
+			v = 0.9 * lp + 0.1 * sin(TAU * 1900.0 * t) * (0.6 + 0.4 * sin(w * 7.0)) + 0.05 * (x - lp)
+		if kind == CLUB:
+			lp += 0.03 * (x - lp)
+			lq += 0.03 * (lp - lq)
+			hp += 0.12 * (x - hp)
+			talk := max(0.0, sin(w * 5.0) * sin(w * 13.0 + 1.0))
+			v = 2.4 * lq + 0.06 * sin(TAU * 60.0 * t) + 0.03 * sin(TAU * 120.0 * t) + 0.25 * talk * (hp - lp)
+		if kind == MEADOW:
+			lp += (0.05 + 0.03 * sin(w)) * (x - lp)
+			lq += 0.02 * (lp - lq)
+			v = 1.5 * (lp - lq) * (0.7 + 0.3 * sin(w * 2.0 + 0.7))
+			v += 0.11 * (call(t, 0.9, 3100.0, 1700.0, 0.11) + call(t, 1.07, 3400.0, -1900.0, 0.14) + call(t, 1.27, 3100.0, 1700.0, 0.11))
+			v += 0.07 * (call(t, 3.7, 2300.0, 900.0, 0.2) + call(t, 4.0, 2700.0, -900.0, 0.24)) + 0.05 * (call(t, 5.6, 4100.0, -2300.0, 0.08) + call(t, 5.71, 4100.0, -2300.0, 0.08) + call(t, 5.82, 4100.0, -2300.0, 0.08))
+		if kind == HARBOR:
+			swell := 0.5 - 0.5 * cos(w * 2.0)
+			lp += (0.03 + 0.17 * swell) * (x - lp)
+			v = lp * (0.35 + 0.65 * swell)
+			for k 3:
+				a := 2.2 + (k as real) * 0.37
+				v += (0.08 - 0.02 * (k as real)) * (call(t, a, 1250.0, -900.0, 0.31) + 0.5 * call(t, a, 2500.0, -1800.0, 0.31))
+		tmp.push(v)
+	peak ~= 0.001
+	for v tmp: peak = max(peak, abs(v))
+	out f32[>..] ~= []
+	for i n:
+		k := if i < fade { (i as real) / (fade as real) } else { 1.0 }
+		v := if i < fade { tmp[i] * sqrt(k) + tmp[n + i] * sqrt(1.0 - k) } else { tmp[i] }
+		out.push((0.7 * v / peak) as f32)
+	out
 make(id int) f32[>..]:
 	n := (duration(id) * 48000.0 + 0.5) as int
 	tmp real[>..] ~= []
@@ -98,6 +186,27 @@ make(id int) f32[>..]:
 			lp += 0.05 * (noise() - lp)
 			s := sin(PI * t / 0.35)
 			v = (lp + 0.2 * s) * s * 0.7
+		if id == BOING:
+			v = 0.6 * sin(TAU * (190.0 * t + 14.0 * (1.0 - cos(37.0 * t)) / 37.0 * 7.0)) * env(t, 0.004, 0.11) + 0.2 * tone(t, 420.0 + 340.0 * t) * env(t, 0.003, 0.07)
+		if id == SIZZLE:
+			lp += 0.45 * (noise() - lp)
+			pops := if noise() > 0.9985 { 0.9 } else { 0.0 }
+			v = (0.5 * (noise() - lp) + pops) * env(t, 0.02, 0.32) + 0.3 * tone(t, 90.0 - 30.0 * t) * env(t, 0.01, 0.13)
+		if id == CHALK:
+			lp += 0.3 * (noise() - lp)
+			g := max(0.0, sin(TAU * t / 0.17))
+			v = (noise() - lp) * 0.42 * g * g * env(t, 0.02, 0.3)
+		if id == PLUNGE:
+			lp += 0.04 * (noise() - lp)
+			v = (1.7 * lp + 0.3 * sin(TAU * (560.0 * t - 270.0 * t * t))) * env(t, 0.12, 0.27)
+		if id == GULLY:
+			lp += 0.05 * (noise() - lp)
+			knock := if fract_of(t * 9.0) < 0.04 { 0.24 * noise() } else { 0.0 }
+			v = (2.1 * lp + knock) * env(t, 0.17, 0.33) + 0.5 * tone(t - 0.94, 170.0) * (if t > 0.94 { env(t - 0.94, 0.002, 0.04) } else { 0.0 })
+		if id == SWISH:
+			lp += 0.12 * (noise() - lp)
+			s := sin(PI * t / 0.2)
+			v = lp * s * s * 0.9
 		tmp.push(v)
 	peak real ~= 0.0
 	for v tmp: peak = max(peak, abs(v))
@@ -114,11 +223,42 @@ init():
 	if !ON:
 		print("sfx: no audio")
 		return
-	for id 12:
+	for id COUNT:
 		samples := make(id)
 		SOUNDS.push(audio::create_sound(samples, 48000, 1))
+	for kind 7:
+		wave := bed(kind)
+		LOOPS.push(audio::create_sound(wave, LOOP_RATE, 1))
 	;
-tick(now real): NOW = now;
+tick(now real):
+	NOW = now
+	if ON: audio::pump();
+roll(kind int, level real, pan real, pitch real):
+	if !ON || LOOPS.len == 0: return
+	want := if MUTED { 0.0 } else { clamp(level, 0.0, 1.0) }
+	ROLLL += (want - ROLLL) * (if want > ROLLL { 0.5 } else { 0.25 })
+	if ROLLK >= 0 && (ROLLL < 0.01 || (kind != ROLLK && want > 0.0)):
+		audio::stop(ROLLV)
+		ROLLK = -1
+	if want <= 0.0 && ROLLK < 0: return
+	v := clamp(ROLLL * VOLUME, 0.0, 1.0) as f32
+	if ROLLK < 0:
+		ROLLK = kind
+		ROLLV = audio::play_raw(LOOPS[kind], v, clamp(pan, -1.0, 1.0) as f32, clamp(pitch, 0.5, 2.0) as f32, true)
+	else:
+		audio::set_voice(ROLLV, v, clamp(pan, -1.0, 1.0) as f32, clamp(pitch, 0.5, 2.0) as f32);
+ambient(kind int, level real):
+	if !ON || LOOPS.len == 0: return
+	want := if MUTED || kind < 0 || (AMBK >= 0 && kind != AMBK) { 0.0 } else { level }
+	AMBL += (want - AMBL) * 0.04
+	if AMBK >= 0 && kind != AMBK && AMBL < 0.004:
+		audio::stop(AMBV)
+		AMBK = -1
+	if kind >= 0 && AMBK < 0:
+		AMBK = kind
+		AMBL = 0.0
+		AMBV = audio::play_raw(LOOPS[kind], 0.0, 0.0, 1.0, true)
+	if AMBK >= 0: audio::set_voice(AMBV, clamp(AMBL * VOLUME, 0.0, 1.0) as f32, 0.0, 1.0);
 play(id int, vol real, pan real, pitch real):
 	if !ON || MUTED || vol <= 0.01: return
 	if id < 0 || id >= SOUNDS.len: return

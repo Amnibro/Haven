@@ -8,6 +8,14 @@ use gfx
 use gfx.scene3d
 use math
 use gfx.linalg
+var SWING = -1.0
+var DONE_T = 0.0
+var INTRO = 9.0
+var OFF golf::Ball
+var OFFP = 0.0
+var PIECE_WAS = -1
+SWING_LEN := 0.1
+INTRO_LEN := 2.1
 AIM := 0
 ROLL := 1
 THINK := 2
@@ -119,6 +127,7 @@ begin_hole():
 	DRAG = 0
 	ACC = 0.0
 	pop(str("Hole ", G.h.number))
+	INTRO = if human() { 0.0 } else { 9.0 }
 	turn_start()
 turn_start():
 	ANG = aim_hint()
@@ -264,6 +273,16 @@ camera(dt real):
 	s3d::view = s3d::Camera{eye: CE, target: CT, up: linalg::v3(0.0, 1.0, 0.0), fov_y: 0.9, near: 0.02, far: 300.0}
 aim_input(dt real):
 	if MENU_OPEN: return
+	if SWING >= 0.0:
+		SWING += dt
+		if SWING >= SWING_LEN:
+			SWING = -1.0
+			shoot(ANG, POWER)
+		return
+	if INTRO < INTRO_LEN && (kit::PRESSED || gfx::key_pressed("Space")):
+		INTRO = 9.0
+		kit::TAKEN = true
+		return
 	u := kit::U
 	if kit::PRESSED && !kit::TAKEN:
 		bx, by, vis := to_screen(rp(ball().x, ball().y, ball().z))
@@ -285,7 +304,8 @@ aim_input(dt real):
 	if kit::RELEASED && DRAG != 0:
 		shot := DRAG == 1 && POWER > 0.03
 		if shot:
-			shoot(ANG, POWER)
+			SWING = 0.0
+			sfx::play(sfx::SWISH, 0.12 + 0.3 * POWER, 0.0, 0.9 + 0.3 * POWER)
 			return
 		DRAG = 0
 		if !KEYAIM: POWER = 0.0
@@ -305,9 +325,19 @@ aim_input(dt real):
 		KPOWER = clamp(KPOWER - 0.5 * dt, 0.02, 1.0)
 		KEYAIM = true
 	if KEYAIM && DRAG == 0: POWER = KPOWER
-	if gfx::key_pressed("Space"): shoot(ANG, KPOWER)
+	if gfx::key_pressed("Space"):
+		POWER = KPOWER
+		KEYAIM = true
+		SWING = 0.0
+		sfx::play(sfx::SWISH, 0.12 + 0.3 * POWER, 0.0, 0.9 + 0.3 * POWER)
 shoot(ang real, power real):
 	person := human()
+	OFF = copy(ball())
+	OFFP = power
+	DONE_T = 0.0
+	PIECE_WAS = -1
+	SWING = -1.0
+	if person: kit::buzz(7 + (17.0 * power) as int)
 	golf::play_shot(G, ang, power)
 	sfx::play(sfx::PUTT, 0.3 + 0.7 * power, 0.0, 0.9 + 0.2 * power)
 	if person: HINT = false
@@ -330,18 +360,49 @@ roll(dt real):
 	G.clock = ball().t
 	bx, by, vis := to_screen(rp(ball().x, ball().y, ball().z))
 	pan := bx / kit::W * 2.0 - 1.0
-	if hit > 0.12: sfx::hit(sfx::BUMP, hit, 3.0, pan)
-	if land > 0.7: sfx::hit(sfx::BUMP, land * 0.5, 3.0, pan)
+	at := rp(ball().x, ball().y, ball().z - golf::BR)
+	up := linalg::v3(0.0, 1.0, 0.0)
+	v := hypot(ball().vx, ball().vy)
+	back := if v > 0.01 { linalg::v3((-ball().vx / v) as f32, 0.7, (ball().vy / v) as f32) } else { up }
+	kd := if ball().piece >= 0 { G.h.pieces[ball().piece].kind } else { -1 }
+	ground := ball().mode == 0 && !ball().air && kd >= 0
+	if hit > 0.12:
+		sfx::hit(sfx::BUMP, hit, 3.0, pan)
+		if hit > 1.0: kit::buzz(7)
+		pool_look::puff(at, back, (4.0 * min(hit, 4.0)) as int, 0.3 * hit, 0.7, 0.35, 3, 0.0055)
+	if land > 0.7:
+		sfx::hit(sfx::BUMP, land * 0.5, 3.0, pan)
+		pool_look::puff(at, up, (4.0 * min(land, 4.0)) as int, 0.25 * land, 0.9, 0.4, if ground && kd < 4 { kd } else { 0 }, 0.006)
+	if ground && kd == golf::SAND && v > 0.17: pool_look::puff(at, back, 2 + (1.7 * min(v, 3.0)) as int, 0.22 + 0.2 * v, 0.5, 0.42, golf::SAND, 0.0065)
+	if ground && kd == golf::ICE && v > 0.5: pool_look::puff(at, back, 1, 0.17 * v, 0.6, 0.35, golf::ICE, 0.005)
+	if ground && kd == golf::BOUNCE && PIECE_WAS != golf::BOUNCE && v > 0.1:
+		sfx::play(sfx::BOING, 0.5, pan, 1.0)
+		kit::buzz(10)
+	if ground: PIECE_WAS = kd
+	bed := if kd == golf::SAND { sfx::GRAIN } else if kd == golf::ICE { sfx::FROST } else { sfx::TURF }
+	sfx::roll(bed, if ground { 0.55 * (1.0 - exp(-0.7 * v)) } else { 0.0 }, pan, 0.8 + 0.12 * min(v, 5.0))
 	if m0 == 0 && ball().mode == 1:
 		sfx::play(sfx::CUP, 0.9, 0.0, 1.0)
+		kit::buzz(27)
+		golf_look::RATTLE = NOW
+		if G.players[G.turn].strokes[G.hole] < G.h.par:
+			for k 3: pool_look::puff(at, up, 24, 2.7, 0.37, 1.4, pool_look::CONFETTI + k, 0.0125)
 	else if m0 == 0 && ball().mode == 2:
 		if ball().lost == golf::WATER:
-			sfx::play(sfx::SPLASH, 0.8, 0.0, 1.0)
+			sfx::play(sfx::SPLASH, 0.8, pan, 1.0)
+			pool_look::puff(at, up, 21, 1.4, 0.7, 0.7, golf::WATER, 0.013)
+			pool_look::puff(at, up, 11, 2.4, 0.14, 0.9, golf::WATER, 0.017)
 		else if ball().lost == golf::LAVA:
-			sfx::play(sfx::SPLASH, 0.8, 0.0, 0.7)
+			sfx::play(sfx::SIZZLE, 0.8, pan, 1.0)
+			pool_look::puff(at, up, 27, 1.5, 0.5, 1.0, golf::LAVA, 0.013)
 		else:
-			sfx::play(sfx::LOSE, 0.5, 0.0, 1.0)
-	if golf::settled(ball()) && T_STATE > 0.25: settle()
+			sfx::play(sfx::PLUNGE, 0.7, 0.0, 1.0)
+		kit::buzz(40)
+	if golf::settled(ball()):
+		golf::tick(G, dt)
+		DONE_T += dt
+		sfx::roll(bed, 0.0, pan, 1.0)
+		if T_STATE > 0.25 && (ball().mode == 0 || DONE_T > 0.7): settle()
 settle():
 	p := G.turn
 	holed := ball().mode == 1
@@ -361,6 +422,7 @@ settle():
 		enter(CARD)
 	else:
 		turn_start()
+blend(a float3, b float3, q real) float3: v3r(a.x + (b.x - a.x) * q, a.y + (b.y - a.y) * q, a.z + (b.z - a.z) * q)
 think():
 	if golf_ai::work(SR, G.h, ball(), 5):
 		PLAN = golf_ai::finish(SR, LEVEL, SEED * 31 + G.hole * 7 + G.players[G.turn].strokes[G.hole])
@@ -626,8 +688,28 @@ frame(target gfx::Texture, dt real, now real):
 	camera(dt)
 	golf_look::sync(G.h, ball(), now)
 	live := (STATE == AIM && (DRAG == 1 || KEYAIM)) || STATE == CPU_AIM
-	golf_look::aim(ball(), ANG, POWER, live)
-	golf_look::putter(ball(), ANG, POWER * 0.22, live)
+	golf_look::aim(ball(), ANG, POWER, live && SWING < 0.0)
+	left := SHOT_AT - G.clock
+	ease := if STATE == AIM { if SWING >= 0.0 { 1.0 - SWING / SWING_LEN } else { 1.0 } } else if T_STATE > 0.8 && left < SWING_LEN { clamp(max(left, 0.9 - T_STATE) / SWING_LEN, 0.0, 1.0) } else { 1.0 }
+	after := STATE == ROLL && T_STATE < 0.57
+	speed := golf::MIN_PUTT + (golf::MAX_PUTT - golf::MIN_PUTT) * OFFP
+	through := min(0.7 * speed * T_STATE, 0.01 + 0.13 * OFFP)
+	raise := pool_look::sstep(0.2, 0.57, T_STATE)
+	if after: golf_look::putter(OFF, ANG, -through * (1.0 - raise), 0.1 * raise * raise, true)
+	else: golf_look::putter(ball(), ANG, POWER * 0.22 * ease * ease, 0.0, live)
+	if STATE != ROLL: sfx::roll(sfx::TURF, 0.0, 0.0, 1.0)
+	if INTRO < INTRO_LEN && !MENU_OPEN:
+		INTRO += dt
+		q := pool_look::sstep(0.0, 1.0, clamp((INTRO - 0.3) / (INTRO_LEN - 0.3), 0.0, 1.0))
+		dx := ball().x - G.h.cup_x
+		dy := ball().y - G.h.cup_y
+		dl := max(0.1, hypot(dx, dy))
+		start := rp(G.h.cup_x + min(1.4, dl) * dx / dl, G.h.cup_y + min(1.4, dl) * dy / dl, G.h.cup_z + 0.7)
+		cup := rp(G.h.cup_x, G.h.cup_y, G.h.cup_z)
+		hop := linalg::v3(0.0, (0.5 * sin(PI * q)) as f32, 0.0)
+		s3d::view.eye = blend(start, s3d::view.eye, q) + hop
+		s3d::view.target = blend(cup, s3d::view.target, q)
+	pool_look::chips(dt)
 	s3d::render(target)
 	hud()
 	kit::draw(target)
@@ -654,6 +736,32 @@ demo_set(name const byte[:]):
 			DRAG = 1
 			POWER = 0.5
 			ANG = aim_hint()
+	else if name == "swing" || name == "cup":
+		if name == "cup": golf::place(G.h, ball(), G.h.cup_x - 0.5 * cos(aim_hint()), G.h.cup_y - 0.5 * sin(aim_hint()))
+		ANG = if name == "cup" { atan2(G.h.cup_y - ball().y, G.h.cup_x - ball().x) } else { aim_hint() }
+		POWER = if name == "cup" { 0.2 } else { 0.55 }
+		SWING = 0.0
+	else if starts_with(name, "on "):
+		n, ok := parse_int(name[3..])
+		found ~= !ok
+		for sd 7:
+			if found: break
+			start(VS_CPU, 1, 7, if sd == 0 { 0 } else { 4241 + sd })
+			for i G.count:
+				if found: break
+				golf::start_hole(G, i)
+				for k G.h.pieces.len:
+					if found || G.h.pieces[k].kind != n: continue
+					found = true
+					begin_hole()
+					shoot(aim_hint(), 0.4)
+					ball().x = 0.0
+					ball().y = 0.0
+					for j G.h.pieces[k].n:
+						ball().x += G.h.pieces[k].vx[j] / (G.h.pieces[k].n as real)
+						ball().y += G.h.pieces[k].vy[j] / (G.h.pieces[k].n as real)
+					ball().z = golf::floor_h(G.h.pieces[k], ball().x, ball().y) + golf::BR
+					ball().piece = k
 	else if name == "view":
 		golf::start_hole(G, 3)
 		begin_hole()
@@ -689,4 +797,5 @@ demo_set(name const byte[:]):
 		G.hole = G.count - 1
 		finish_course()
 		T_STATE = 2.0
+	INTRO = if name == "intro" { 0.0 } else { 9.0 }
 	READY = false

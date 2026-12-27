@@ -14,6 +14,8 @@ var SEED = 0
 var BEST_PATH byte[>..] = []
 var MENU_OPEN = false
 var QUIT = false
+var WET = false
+var CHEER = false
 var RESULT = 0
 var REPORTED = false
 var NEW_BEST = false
@@ -77,14 +79,20 @@ frame(target gfx::Texture, dt real, now real):
 		POP = 0.0
 		sfx::play(sfx::TAP, 0.5, 0.0, 1.7 + 0.15 * min(7, G.score / 10))
 	if (f & 2) != 0:
-		sfx::play(sfx::THUD, 0.9, 0.0, 0.8)
-		if G.crash == 2: sfx::play(sfx::SPLASH, 0.7, 0.0, 1.0)
+		if G.crash != 2: sfx::play(sfx::THUD, 0.9, 0.0, 0.8)
+		kit::buzz(57)
+		CHEER = false
 		NEW_BEST = G.score > OLD_BEST && G.score > 0
 		if NEW_BEST: save_best(G.best)
 		RESULT = G.score
 		REPORTED = false
 	POP += dt
 	shippy_look::sync(G, kit::W / kit::H, d, now)
+	if shippy_look::SPLASHED && !WET: sfx::play(sfx::SPLASH, 0.8, 0.0, 0.8)
+	WET = shippy_look::SPLASHED
+	if G.state == shippy::DEAD && NEW_BEST && !CHEER && G.t > 0.7:
+		CHEER = true
+		sfx::play(sfx::WIN, 0.7, 0.0, 1.0)
 	s3d::render(target)
 	hud()
 	kit::draw(target);
@@ -101,7 +109,7 @@ hud():
 		ph := kit::pill(kit::W / 2.0, py, "Tap, click or press Space to fly", 1.0)
 		best byte[>..] ~= []
 		format(best, "Best ", G.best)
-		kit::label(0.0, py + ph + 10.0 * u, kit::W, 20.0 * u, best, kit::SMALL, kit::INK, 1)
+		if G.best > 0: kit::pill(kit::W / 2.0, py + ph + 10.0 * u, best, 1.0)
 	if G.state == shippy::DEAD && G.t >= 0.7: result_card()
 	if MENU_OPEN: menu_panel()
 medal_name(m int) const byte[:]:
@@ -187,6 +195,13 @@ demo_set(name const byte[:]):
 			auto_pilot()
 			shippy::step(G, 1.0 / 60.0)
 		if name == "menu": MENU_OPEN = true
+		return
+	if name == "crash":
+		AUTO = true
+		for i 520:
+			auto_pilot()
+			shippy::step(G, 1.0 / 60.0)
+		AUTO = false
 		return
 	if name == "dead":
 		AUTO = true

@@ -54,6 +54,10 @@ var ACC = 0.0
 var STEPS = 0
 var START_X = 0.0
 var START_Y = 0.0
+var GULLY_AT = -1.0
+var KICK = 0.0
+var ROLLING = 0.0
+var ROLL_X = 0.0
 var SR = pool_ai::Search{best: -1, ..}
 var PLAN = pool_ai::Plan{angle: 0.0, ..}
 var FROM = 0.0
@@ -245,6 +249,8 @@ shoot(power real, sx real, sy real):
 	SHOT = fresh_shot()
 	pool::strike(G.balls, ANG, power, sx, sy)
 	sfx::play(sfx::STRIKE, 0.3 + 0.7 * power, 0.0, 1.0)
+	kit::buzz(7 + (17.0 * power) as int)
+	pool_look::puff(rp(cue_x() - pool::R * cos(ANG), pool::R, cue_y() - pool::R * sin(ANG)), linalg::v3(0.0, 0.7, 0.0), 5 + (9.0 * power) as int, 0.09 + 0.1 * power, 0.9, 0.9, pool_look::CONFETTI - 1, 0.0024)
 	START_X = cue_x()
 	START_Y = cue_y()
 	ACC = 0.0
@@ -254,6 +260,7 @@ shoot(power real, sx real, sy real):
 		VIEW = 0
 		AUTO_TOP = false
 	enter(ROLL)
+power_break() bool: SHOTS[0] + SHOTS[1] <= 1
 roll(dt real):
 	ACC = min(ACC + dt, 0.05)
 	n ~= 0
@@ -264,7 +271,19 @@ roll(dt real):
 		ACC -= pool::DT
 		if SHOT.click > 0.05: sfx::hit(sfx::CLICK, SHOT.click, 3.0, 0.0)
 		if SHOT.thud > 0.05: sfx::hit(sfx::THUD, SHOT.thud, 3.5, 0.0)
-		if SHOT.drop > 0.0: sfx::play(sfx::DROP, 0.8, 0.0, 1.0)
+		if SHOT.click > 1.7 && power_break(): KICK = max(KICK, clamp(SHOT.click / 7.0, 0.0, 1.0))
+		if SHOT.drop > 0.0:
+			sfx::play(sfx::DROP, 0.8, 0.0, 1.0)
+			kit::buzz(17)
+			GULLY_AT = NOW + 0.42
+	fast ~= 0.0
+	for b G.balls:
+		if b.on:
+			v := sqrt(b.vx * b.vx + b.vy * b.vy)
+			ROLLING += v
+			if v > fast:
+				fast = v
+				ROLL_X = b.x / 1.3
 	if !pool::moving(G.balls) || STEPS >= 11520: done()
 level_name(l int) const byte[:]:
 	if l == 0: return "Easy"
@@ -322,11 +341,12 @@ think(dt real):
 		FROM = ANG
 		enter(CPU_AIM)
 cpu_aim(dt real):
-	k := clamp(T_STATE / 0.9, 0.0, 1.0)
+	k := clamp(T_STATE / 0.77, 0.0, 1.0)
 	s := k * k * (3.0 - 2.0 * k)
 	ANG = FROM + wrap(PLAN.angle - FROM) * s
-	PULL = 0.03 + 0.22 * PLAN.power * clamp((T_STATE - 0.45) / 0.45, 0.0, 1.0)
-	if T_STATE >= 0.9:
+	feint := sin(PI * clamp((T_STATE - 0.7) / 0.5, 0.0, 1.0))
+	PULL = 0.03 + (0.09 * feint * feint + 0.22 * pool_look::sstep(0.0, 1.0, clamp((T_STATE - 1.2) / 0.47, 0.0, 1.0))) * PLAN.power
+	if T_STATE >= 1.7:
 		SPX = PLAN.sx
 		SPY = PLAN.sy
 		POWER = PLAN.power
@@ -639,7 +659,24 @@ frame(target gfx::Texture, dt real, now real):
 	lvl := if MODE == VS_CPU { LEVEL } else { 0 }
 	pool_look::guide(G, ANG, lvl, STATE == AIM && human(G.turn) && GUIDE_ON)
 	pool_look::hand(G, cue_x(), cue_y(), STATE == AIM && human(G.turn) && G.in_hand)
-	pool_look::cue(G, ANG, PULL, SPX, SPY, STATE == AIM || STATE == STRIKE || STATE == CPU_AIM || (STATE == ROLL && T_STATE < 0.25))
+	if GULLY_AT > 0.0 && NOW >= GULLY_AT:
+		GULLY_AT = -1.0
+		sfx::play(sfx::GULLY, 0.34, 0.0, 1.0)
+	sfx::roll(sfx::FELT, if STATE == ROLL && !MENU_OPEN { 0.5 * (1.0 - exp(-0.45 * ROLLING)) } else { 0.0 }, 0.5 * ROLL_X, 0.8 + 0.4 * (1.0 - exp(-0.3 * ROLLING)))
+	ROLLING = 0.0
+	after := STATE == ROLL && T_STATE < 0.63
+	up := if after { pool_look::sstep(0.24, 0.63, T_STATE) } else { 0.0 }
+	reach := min(0.4 * (0.4 + 5.0 * POWER) * T_STATE, 0.012 + 0.075 * POWER)
+	idle := if STATE == AIM && human(G.turn) && DRAG == 0 { 0.006 * (1.0 - cos(2.3 * NOW)) } else { 0.0 }
+	pl := if after { 0.27 * up - reach * (1.0 - up) } else { PULL + idle }
+	cx := if after { START_X } else { cue_x() }
+	cy := if after { START_Y } else { cue_y() }
+	pool_look::cue(cx, cy, ANG, pl, SPX, SPY, 0.09 * up * up, STATE == AIM || STATE == STRIKE || STATE == CPU_AIM || after)
+	KICK *= exp(-7.0 * dt)
+	jolt := linalg::v3(linalg::f(0.0045 * KICK * sin(NOW * 71.0)), linalg::f(0.0045 * KICK * cos(NOW * 57.0)), 0.0)
+	s3d::view.eye = s3d::view.eye + jolt
+	s3d::view.target = s3d::view.target + jolt
+	pool_look::chips(dt)
 	s3d::render(target)
 	hud()
 	kit::draw(target)
@@ -667,6 +704,10 @@ demo_set(state_name const byte[:]):
 		SPX = 0.2
 		SPY = -0.3
 	if state_name == "menu": MENU_OPEN = true
+	if state_name == "break":
+		POWER = 0.9
+		PULL = 0.03 + 0.22 * 0.9
+		enter(STRIKE)
 	if state_name == "over":
 		G.over = true
 		G.winner = 0

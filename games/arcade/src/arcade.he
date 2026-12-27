@@ -11,6 +11,7 @@ use pool_look
 use shippy_look
 use gfx.hud
 SCREEN ~= 0
+SHOWN ~= 0
 PICK ~= 0
 BEST_PATH byte[>..] ~= []
 GAME byte[>..] ~= []
@@ -132,6 +133,12 @@ frame(target gfx::Texture, w int, h int, dt real, now real):
 		SIZE = int2{w, h}
 	kit::begin(w, h, now)
 	sfx::tick(now)
+	if SCREEN != SHOWN:
+		SHOWN = SCREEN
+		kit::FADE = 1.0
+	beds := [-1, sfx::CLUB, sfx::MEADOW, sfx::HARBOR]
+	sfx::ambient(beds[SCREEN], 0.17)
+	if SCREEN == 0 || SCREEN == 3: sfx::roll(sfx::FELT, 0.0, 0.0, 1.0)
 	if SCREEN == 0:
 		menu(target, now)
 	else if SCREEN == 1:
@@ -172,22 +179,28 @@ go(game const byte[:]):
 	else if game == "shippy":
 		shippy_play::start(SEED, BEST_PATH)
 		SCREEN = 3
-demo(prefix const byte[:], w int, h int):
+demo(prefix const byte[:], w int, h int, reel bool):
 	gfx::open_headless(w, h)
 	font()
 	s3d::init(w, h)
 	SIZE = int2{w, h}
 	target := gfx::texture2d(w, h, gfx::RGBA8, gfx::SAMPLED | gfx::COLOR_TARGET)
 	t ~= 0.0
-	shot(name const byte[:]):
-		for i 4:
-			t += 0.05
-			frame(target, w, h, 0.05, t)
-		gfx::flush()
-		path byte[>..] ~= []
-		format(path, prefix, "_", name, ".png")
-		gfx::save_png(target, path)
+	film(name const byte[:], n int, every int, dt real):
+		SHOWN = SCREEN
+		kit::OPEN_K = 1.0
+		kit::OPEN_F = kit::FRAME
+		for i n:
+			t += dt
+			frame(target, w, h, dt, t)
+			gfx::flush()
+			if (i + 1) % every == 0:
+				path byte[>..] ~= []
+				if reel: format(path, prefix, "_", name, "_", 100 + i, ".png")
+				else: format(path, prefix, "_", name, ".png")
+				gfx::save_png(target, path)
 		print("shot ", name)
+	shot(name const byte[:]): film(name, if reel { 84 } else { 4 }, if reel { 7 } else { 4 }, if reel { 0.0167 } else { 0.05 })
 	pool_run(name const byte[:], k int):
 		SCREEN = 1
 		pool_play::start(0, 2, k % 5, 7)
@@ -209,6 +222,20 @@ demo(prefix const byte[:], w int, h int):
 		full byte[>..] ~= []
 		format(full, "shippy_", name)
 		shot(full)
+	if reel:
+		pool_run("break", 0)
+		s3d::clear_scene()
+		golf_run("swing")
+		golf_run("cup")
+		golf_run("on 1")
+		golf_run("on 2")
+		golf_run("on 3")
+		golf_run("on 4")
+		golf_run("on 5")
+		golf_run("intro")
+		s3d::clear_scene()
+		shippy_run("crash", true)
+		return
 	shot("menu")
 	pool_run("aim", 0)
 	pool_run("top", 1)
@@ -246,7 +273,7 @@ font():
 	print("arcade: using the built-in font");
 main():
 	a := args()
-	if a.len > 1 && a[1] == "--demo":
+	if a.len > 1 && (a[1] == "--demo" || a[1] == "--reel"):
 		prefix const byte[:] ~= "../../arcade-scratch/pics/a"
 		if a.len > 2: prefix = a[2]
 		w ~= 1280
@@ -257,7 +284,7 @@ main():
 		if a.len > 4:
 			n, ok := parse_int(a[4], 10)
 			if ok: h = n
-		demo(prefix, w, h)
+		demo(prefix, w, h, a[1] == "--reel")
 		return
 	i ~= 1
 	while i < a.len:
