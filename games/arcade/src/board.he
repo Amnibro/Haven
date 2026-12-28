@@ -1,0 +1,307 @@
+namespace board
+use os
+use json
+struct Row { place int, id int, score int, name byte[..200], mine bool }
+let NONE = 0
+let LOADING = 1
+let READY = 2
+let FAILED = 3
+let IDLE = 0
+let SAVING = 1
+let SAVED = 2
+let SIGNED_OUT = 3
+let AWAY = 4
+let REFUSED = 5
+let APP = 6
+let BLOCKED = 7
+var NET byte[>..]
+var ROWS Row[>..]
+var STATE int = 0
+var RUN int = 0
+var CAN_REMOVE bool = false
+var ME int = 0
+var MY_NAME byte[>..]
+var MY_BEST int = 0
+var PLACE int = 0
+var RAISED bool = false
+var ROUND byte[>..]
+var SEED int = 0
+var ROUND_AT real = 0.0
+var PLAYED byte[>..]
+var HELD byte[>..]
+var ASKING bool = false
+var ASKED_AT real = 0.0
+var REMOVE_FAILED bool = false
+var SHAKEN int = 0
+var WHY int = 0
+var DOC json::Doc
+var ANSWER byte[>..]
+linked() bool: NET.len > 0
+ask(q const byte[:], head const byte[:], body const byte[:]):
+	if !linked(): return
+	path byte[>..] ~= []
+	format(path, NET, "ask_", q)
+	text byte[>..] ~= []
+	text.append(head)
+	text.push('\n')
+	text.append(body)
+	write_file(path, text);
+hear(q const byte[:], out byte[>..]&) bool:
+	if !linked(): return false
+	path byte[>..] ~= []
+	format(path, NET, "tell_", q)
+	if !file_exists(path): return false
+	out.clear()
+	if !read_file(path, out): return false
+	delete_file(path)
+	return true
+load():
+	if STATE != READY: STATE = LOADING
+	ask("board", "GET /flappy", "");
+want_round():
+	if ASKING && clock() - ASKED_AT < 17.0: return
+	ASKING = true
+	ASKED_AT = clock()
+	ask("round", "POST /round", "{\"game\":\"flappy\"}");
+retry():
+	if RUN == AWAY && HELD.len > 0: ask("score", "POST /", HELD)
+open():
+	RUN = IDLE
+	PLAYED.clear()
+	HELD.clear()
+	if linked():
+		load()
+		if ROUND.len == 0: want_round()
+take_off():
+	retry()
+	PLAYED.clear()
+	PLAYED.append(ROUND)
+	ROUND.clear()
+	RUN = IDLE
+	HELD.clear()
+	want_round();
+take_off_alone():
+	retry()
+	PLAYED.clear()
+	RUN = IDLE
+	HELD.clear()
+	if ROUND.len == 0: want_round()
+landed(score int, ticks int, presses int[:]):
+	if !linked(): return
+	if score <= 0:
+		RUN = IDLE
+		load()
+		return
+	if PLAYED.len == 0:
+		if WHY == 401:
+			RUN = SIGNED_OUT
+		else if WHY == 426:
+			RUN = APP
+		else if WHY == 403:
+			RUN = BLOCKED
+		else:
+			RUN = AWAY
+		load()
+		return
+	HELD.clear()
+	HELD.append("{\"game\":\"flappy\",\"round\":")
+	json::format_string(HELD, PLAYED)
+	HELD.append(",\"flaps\":[")
+	for p, i presses:
+		if i > 0: HELD.push(',')
+		format(HELD, p)
+	format(HELD, "],\"ticks\":", ticks, "}")
+	PLAYED.clear()
+	send();
+send():
+	if HELD.len == 0: return
+	RUN = SAVING
+	ask("score", "POST /", HELD);
+again():
+	if RUN == AWAY && HELD.len > 0: send()
+remove(id int):
+	REMOVE_FAILED = false
+	head byte[>..] ~= []
+	format(head, "DELETE /flappy/", id)
+	ask("remove", head, "");
+take_int(r json::Reader&, fallback int) int:
+	c := json::peek(r)
+	if c == '-' || (c >= '0' && c <= '9'):
+		stop, fraction := json::number_end(r)
+		if stop >= 0 && !fraction: return json::read_int(r)
+	json::skip_value(r)
+	return fallback
+take_text(r json::Reader&, out byte[>..]&):
+	if json::peek(r) != '"':
+		json::skip_value(r)
+		return
+	scratch byte[>..] ~= []
+	text := json::read_string(r, scratch)
+	out.clear()
+	out.append(text);
+read_row(r json::Reader&):
+	if json::peek(r) != '{':
+		json::skip_value(r)
+		return
+	row ~= Row{place: ROWS.len + 1, id: 0, score: 0, name: [], mine: false}
+	name byte[>..] ~= []
+	json::each_member(r) { if it == "username" { take_text(r, name); } else if it == "score" { row.score = take_int(r, 0); } else if it == "user_id" { row.id = take_int(r, 0); } else { json::skip_value(r); } }
+	row.name.append(name[..min(name.len, 200)])
+	ROWS.push(row);
+rows(n int):
+	ROWS.clear()
+	if n >= 0:
+		r ~= json::reader(ANSWER)
+		r.pos = n
+		if json::peek(r) == '[':
+			json::each_element(r) { read_row(r); }
+	SHAKEN += 1
+	STATE = READY
+	mark();
+mark():
+	PLACE = 0
+	ided ~= false
+	for x ROWS:
+		if x.id > 0: ided = true
+	found ~= -1
+	if ided:
+		if ME != 0:
+			for x, i ROWS:
+				if x.id == ME && found < 0: found = i
+	else if MY_NAME.len > 0:
+		count ~= 0
+		first ~= -1
+		scored ~= -1
+		for x, i ROWS:
+			if x.name == MY_NAME[..min(MY_NAME.len, 96)]:
+				count += 1
+				if first < 0: first = i
+				if x.score == MY_BEST && scored < 0: scored = i
+		if count == 1:
+			found = first
+		else if count > 1:
+			found = scored
+	if found >= 0:
+		ROWS[found].mine = true
+		PLACE = ROWS[found].place
+		MY_BEST = ROWS[found].score
+		MY_NAME.clear()
+		MY_NAME.append(ROWS[found].name);
+answer(q const byte[:]) int, int:
+	if !hear(q, ANSWER): return -1, -1
+	check ~= json::reader(ANSWER)
+	object := json::peek(check) == '{'
+	json::skip_value(check)
+	if !json::finish(check) || !object: return 0, -1
+	status ~= 0
+	body ~= -1
+	me ~= 0
+	name byte[>..] ~= []
+	r ~= json::reader(ANSWER)
+	json::peek(r)
+	json::each_member(r) { if it == "status" { status = take_int(r, 0); } else if it == "me" { me = take_int(r, 0); } else if it == "name" { take_text(r, name); } else if it == "body" { json::peek(r); body = r.pos; json::skip_value(r); } else { json::skip_value(r); } }
+	if me != 0: ME = me
+	if name.len > 0:
+		MY_NAME.clear()
+		MY_NAME.append(name)
+	return status, body
+find_member(n int, key const byte[:]) int:
+	if n < 0: return -1
+	r ~= json::reader(ANSWER)
+	r.pos = n
+	if json::peek(r) != '{': return -1
+	found ~= -1
+	json::each_member(r) { if it == key { json::peek(r); found = r.pos; } json::skip_value(r); }
+	return found
+first_byte(n int) byte:
+	if n < 0: return 0
+	r ~= json::reader(ANSWER)
+	r.pos = n
+	return json::peek(r)
+whole_at(n int) int, bool:
+	c := first_byte(n)
+	if c != '-' && (c < '0' || c > '9'): return 0, false
+	r ~= json::reader(ANSWER)
+	r.pos = n
+	json::peek(r)
+	stop, fraction := json::number_end(r)
+	if stop < 0 || fraction: return 0, false
+	return json::read_int(r), true
+take_board(body int):
+	can := find_member(body, "canRemove")
+	if can >= 0: CAN_REMOVE = first_byte(can) == 't'
+	list := find_member(body, "leaderboard")
+	if list >= 0: rows(list)
+tick():
+	if !linked(): return
+	round_status, round_body := answer("round")
+	if round_status >= 0:
+		ASKING = false
+		WHY = round_status
+		if round_status == 200:
+			round_node := find_member(round_body, "round")
+			seed, whole := whole_at(find_member(round_body, "seed"))
+			if first_byte(round_node) == '"' && whole:
+				r ~= json::reader(ANSWER)
+				r.pos = round_node
+				take_text(r, ROUND)
+				SEED = seed
+				ROUND_AT = clock()
+	board_status, board_body := answer("board")
+	if board_status >= 0:
+		if board_status == 200:
+			take_board(board_body)
+		else if STATE != READY:
+			STATE = FAILED
+	score_status, score_body := answer("score")
+	if score_status >= 0:
+		if score_status == 200:
+			take_board(score_body)
+			RUN = SAVED
+			HELD.clear()
+			score, known := whole_at(find_member(score_body, "score"))
+			RAISED = known && PLACE > 0 && MY_BEST == score
+		else if score_status == 401:
+			RUN = SIGNED_OUT
+			HELD.clear()
+		else if score_status == 403:
+			RUN = BLOCKED
+			HELD.clear()
+		else if score_status == 426:
+			RUN = APP
+			HELD.clear()
+		else if score_status == 400:
+			RUN = REFUSED
+			HELD.clear()
+		else:
+			RUN = AWAY
+	remove_status, remove_body := answer("remove")
+	if remove_status >= 0:
+		if remove_status == 200:
+			take_board(remove_body)
+		else:
+			REMOVE_FAILED = true
+usable() bool: ROUND.len > 0 && clock() - ROUND_AT < 18000.0
+freshen():
+	if ROUND.len > 0 && clock() - ROUND_AT > 3000.0: want_round()
+say(out byte[>..]&):
+	out.clear()
+	if RUN == SAVING:
+		out.append("Saving your score...")
+	else if RUN == SAVED:
+		if RAISED:
+			format(out, "You're number ", PLACE, " on the board!")
+		else if PLACE > 0:
+			format(out, "You're number ", PLACE, " with your best run of ", MY_BEST, ".")
+		else:
+			out.append("Saved. The board shows the top 50.")
+	else if RUN == SIGNED_OUT:
+		out.append("Not on the board. Sign in to save runs.")
+	else if RUN == AWAY:
+		out.append("Not on the board. Haven didn't answer.")
+	else if RUN == REFUSED:
+		out.append("Not on the board. Haven couldn't check this run.")
+	else if RUN == APP:
+		out.append("Not on the board. This app can't save runs yet.")
+	else if RUN == BLOCKED:
+		out.append("Not on the board. This account can't save runs.");

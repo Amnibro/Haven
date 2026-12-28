@@ -1,0 +1,37 @@
+use math
+use shippy
+main():
+	bad ~= 0
+	for hz [60.0, 75.0, 90.0, 120.0, 144.0, 240.0]:
+		dt := 1.0 / hz
+		even ~= 0.0
+		kink ~= 0.0
+		shots ~= 0
+		far ~= 0.0
+		for run 100:
+			g ~= shippy::new_game(0, 0)
+			shippy::sow(g, 1228 + run)
+			shippy::flap(g)
+			road ~= shippy::road(g)
+			y ~= shippy::pod_y(g)
+			pace ~= 0.0
+			calm ~= 0
+			for i (hz * 40.0) as int:
+				pressed := shippy::wants_flap(g)
+				if pressed: shippy::flap(g)
+				shippy::step(g, dt)
+				if g.state != shippy::PLAY: break
+				now := shippy::road(g)
+				at := shippy::pod_y(g)
+				even = max(even, fabs(now - road - shippy::RATE * 60.0 * dt))
+				calm = if pressed { 0 } else { calm + 1 }
+				if calm > (hz * 0.3) as int: kink = max(kink, fabs((at - y) / dt - pace) / (shippy::PULL * 60.0))
+				pace = (at - y) / dt
+				road = now
+				far = max(far, now)
+				y = at
+				shots += 1
+		good := even < 0.0001 && kink < 1.01 && far > 100.0
+		if !good: bad += 1
+		print(hz as int, " a second: ", shots, " pictures, road error ", even, ", pod speed change ", kink, " steps of gravity, longest flight ", far, " units ", if good { "PASS" } else { "FAIL" })
+	print(if bad == 0 { "ALL EVEN" } else { "UNEVEN" });

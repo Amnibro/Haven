@@ -1,0 +1,57 @@
+use os
+use gfx
+use gfx.sdf_ttf
+use gfx.scene3d
+use kit
+use board
+use board_look
+use shippy_play
+hand(from const byte[:], to const byte[:]):
+	a byte[>..] ~= []
+	format(a, board::NET, from)
+	b byte[>..] ~= []
+	if !read_file(a, b): return
+	c byte[>..] ~= []
+	format(c, board::NET, to)
+	write_file(c, b);
+main():
+	a := args()
+	w, _ := parse_int(a[2], 10)
+	h, _ := parse_int(a[3], 10)
+	board::NET.append(a[4])
+	gfx::open_headless(w, h)
+	if !sdf_use_ttf_file("../assets/fonts/Nunito-Bold.ttf"): sdf_use_ttf_file("arcade/assets/fonts/Nunito-Bold.ttf")
+	s3d::init(w, h)
+	target := gfx::texture2d(w, h, gfx::RGBA8, gfx::SAMPLED | gfx::COLOR_TARGET)
+	t ~= 0.0
+	run(n int):
+		for i n:
+			t += 0.05
+			kit::begin(w, h, t)
+			if n == 3: shippy_play::frame(target, 0.05, t)
+			else:
+				board_look::tidy()
+				board::tick()
+				shippy_play::hud(0.05)
+				board_look::names()
+				kit::draw(target)
+			gfx::flush()
+	for i 5..a.len:
+		hand("saved_board", "tell_board")
+		shippy_play::demo_set(if a[i] == "wait" { "wait" } else { "dead" })
+		board::ASKING = false
+		if a[i] != "wait":
+			board::PLAYED.append("x")
+			board::landed(shippy_play::G.score, 100, [])
+			hand("saved_score", "tell_score")
+		if a[i] == "board" || a[i] == "low" || a[i] == "ask": board_look::show()
+		run(17)
+		if a[i] == "low": board_look::AIM = 700.0
+		if a[i] == "ask": board_look::ASK = board::ROWS[2].id
+		hand("saved_names", "tell_names")
+		run(27)
+		run(3)
+		path byte[>..] ~= []
+		format(path, a[1], "_", a[i], ".png")
+		gfx::save_png(target, path)
+		print("shot ", a[i]);

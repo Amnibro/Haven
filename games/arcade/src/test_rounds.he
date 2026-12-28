@@ -1,0 +1,63 @@
+use pool
+use shippy
+use os
+use json
+var MISSES int = 0
+play(id int, rnd int&, wide real):
+	seed := max((pool::rng(rnd) * 4294967296.0) as int, 1)
+	kind := id % 5
+	limit ~= 0
+	if kind == 4:
+		limit = 4000 + (pool::rng(rnd) * 9000.0) as int
+	else:
+		limit = 400 + (pool::rng(rnd) * 1600.0) as int
+	g ~= shippy::new_game(seed, 0)
+	g.ahead = wide
+	shippy::flap(g)
+	while g.state != shippy::DEAD && g.sim.tick < limit:
+		dt := shippy::STEP * (0.4 + 1.7 * pool::rng(rnd))
+		if kind == 0:
+			if pool::rng(rnd) < 0.055: shippy::flap(g)
+		else if kind == 1:
+			if g.sim.y > 300.0 + 90.0 * pool::rng(rnd): shippy::flap(g)
+		else if kind == 2:
+			if shippy::wants_flap(g) && pool::rng(rnd) < 0.93: shippy::flap(g)
+		else if kind == 3:
+			if shippy::wants_flap(g): shippy::flap(g)
+			if pool::rng(rnd) < 0.002:
+				shippy::flap(g)
+				shippy::flap(g)
+		else:
+			if shippy::wants_flap(g): shippy::flap(g)
+		shippy::step(g, dt)
+		for p g.sim.pipes:
+			if p.x + 70.0 < 0.0: continue
+			found ~= false
+			for s g.stacks:
+				if s.top == p.top && s.bottom == p.bottom && s.color == p.color && shippy::stack_x(g, s) == p.x:
+					found = true
+					break
+			if !found: MISSES += 1
+	out byte[>..] ~= []
+	dead := if g.state == shippy::DEAD { 1 } else { 0 }
+	format(out, "R ", seed, " ", g.sim.tick, " ", g.sim.score, " ", dead, " ", g.sim.y, " ", g.sim.vy, " ")
+	if g.presses.len == 0:
+		out.push('-')
+	else:
+		for x, i g.presses:
+			if i > 0: out.push(',')
+			format(out, x)
+	print(out)
+main():
+	argv := args()
+	runs ~= 20000
+	rnd ~= 7
+	if argv.len > 1:
+		n, ok := parse_int(argv[1])
+		if ok: runs = n
+	if argv.len > 2:
+		n, ok := parse_int(argv[2])
+		if ok: rnd = n
+	for i runs:
+		play(i, rnd, 410.0 + 300.0 * ((i % 4) as real))
+	print("MISSES ", MISSES)

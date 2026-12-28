@@ -1,5 +1,4 @@
 namespace shippy
-use pool
 use math
 FIELD_H := 640.0
 SEA := 600.0
@@ -9,122 +8,193 @@ INSET := 4.0
 STACK_W := 70.0
 GAP := 160.0
 CRATE_H := 30.0
-GRAVITY := 1260.0
-FLAP := -390.0
+PULL := 0.35
+LIFT := -6.5
+RATE := 2.5
+EVERY := 90
+SPAWN := 490.0
+EDGE := 80.0
+ROOM := 320.0
+COLORS := 8.0
+STEP := 1.0 / 60.0
 SPEED := 150.0
 SPACING := 225.0
-FIRST := 715.0
-MIN_TOP := 80.0
-MAX_TOP := 400.0
-STEP := 1.0 / 60.0
-COLORS := 8
+FLAP := -390.0
+FALL := 1260.0
 WAIT := 0
 PLAY := 1
 DEAD := 2
-struct Stack { x real, top real, bottom real, scored bool, color int, id int }
-struct Game { state int, y real, vy real, t real, next_x real, next_id int, score int, best int, ahead real, behind real, rng int, acc real, flaps int, crash int, travel real, stacks Stack[>..] }
+struct Pipe { x real, top real, bottom real, scored bool, color int }
+struct Sim { a u32, tick int, score int, dead bool, y real, was real, vy real, pipes Pipe[..8] }
+draw_real(a u32&) real:
+	a += 0x6D2B79F5 as u32
+	t ~= a
+	t = (t ^ (t >> 15)) * (t | (1 as u32))
+	t = t ^ (t + (t ^ (t >> 7)) * (t | (61 as u32)))
+	return ((t ^ (t >> 14)) as real) / 4294967296.0
+sim_new(seed int) Sim: Sim{a: seed as! u32, y: FIELD_H / 2.0, was: FIELD_H / 2.0, vy: LIFT, ..}
+sim_flap(s Sim&):
+	if !s.dead: s.vy = LIFT
+sim_step(s Sim&):
+	if s.dead: return
+	s.tick += 1
+	s.was = s.y
+	s.vy += PULL
+	s.y += s.vy
+	if s.tick % EVERY == 0:
+		top := EDGE + floor(draw_real(s.a) * ROOM)
+		s.pipes.push(Pipe{x: SPAWN, top: top, bottom: top + GAP, scored: false, color: floor(draw_real(s.a) * COLORS) as int})
+	for &p s.pipes:
+		p.x -= RATE
+		if !p.scored && p.x + STACK_W < POD_X:
+			p.scored = true
+			s.score += 1
+	if s.pipes.len > 0 && s.pipes[0].x + STACK_W < -10.0: s.pipes.remove_at(0)
+	if s.y < 0.0 || s.y + POD > SEA:
+		s.dead = true
+		return
+	left := POD_X + INSET
+	right := POD_X + POD - INSET
+	for p s.pipes:
+		if right > p.x && left < p.x + STACK_W && (s.y + INSET < p.top || s.y + POD - INSET > p.bottom):
+			s.dead = true
+			return
+struct Stack { at real, top real, bottom real, color int, id int }
+struct Game { state int, sim Sim, seed int, ready bool, y real, vy real, t real, stacks Stack[..64], scout u32, next_id int, score int, best int, ahead real, behind real, acc real, last int, crash int, travel real, base real, slide real, fix real, presses int[>..] }
 new_game(seed int, best int) Game:
-	s := if seed == 0 { 7 } else { seed }
-	g ~= Game{state: WAIT, best: best, rng: s, ahead: 410.0, behind: 90.0, travel: 0.0, ..}
+	g ~= Game{best: best, ahead: 410.0, behind: 90.0, travel: 0.0, ..}
 	reset(g)
-	return g
+	if seed != 0: sow(g, seed)
+	g
 reset(g Game&):
 	g.state = WAIT
-	g.y = FIELD_H / 2.0 - POD / 2.0
+	g.y = FIELD_H / 2.0
 	g.vy = 0.0
 	g.t = 0.0
 	g.acc = 0.0
 	g.stacks.clear()
-	g.next_x = FIRST
-	g.next_id = 1
+	g.presses.clear()
+	g.last = 0
 	g.score = 0
-	g.flaps = 0
 	g.crash = 0
+	g.slide = 0.0
+	g.fix = 0.0
+	g.ready = false
+	g.base = g.travel
+	g.sim = sim_new(0)
+sow(g Game&, seed int):
+	if g.state != WAIT: return
+	g.seed = seed
+	g.sim = sim_new(seed)
+	g.stacks.clear()
+	g.scout = seed as! u32
+	g.next_id = 1
+	g.ready = true
+	g.slide = g.ahead + STACK_W
 	fill(g)
 fill(g Game&):
-	while g.next_x <= POD_X + g.ahead + STACK_W:
-		top := MIN_TOP + pool::rng(g.rng) * (MAX_TOP - MIN_TOP)
-		c := min((pool::rng(g.rng) * COLORS) as int, COLORS - 1)
-		g.stacks.push(Stack{x: g.next_x, top: top, bottom: top + GAP, scored: false, color: c, id: g.next_id})
+	if !g.ready: return
+	while g.base + SPAWN + RATE * ((EVERY * g.next_id - 1) as real) <= g.travel + POD_X + g.ahead + STACK_W:
+		place := g.base + SPAWN + RATE * ((EVERY * g.next_id - 1) as real)
+		top := EDGE + floor(draw_real(g.scout) * ROOM)
+		bottom := top + GAP
+		color := floor(draw_real(g.scout) * COLORS) as int
+		g.stacks.push(Stack{at: place, top: top, bottom: bottom, color: color, id: g.next_id})
 		g.next_id += 1
-		g.next_x += SPACING
+	cut := g.travel + POD_X - g.behind - 40.0
+	i ~= 0
+	while i < g.stacks.len:
+		if g.stacks[i].at + STACK_W < cut:
+			g.stacks.remove_at(i)
+		else:
+			i += 1
+stack_x(g Game&, s Stack) real:
+	SPAWN + RATE * ((EVERY * s.id - 1 - g.sim.tick) as real)
+part(g Game&) real:
+	if g.state == PLAY: return clamp(g.acc / STEP, 0.0, 1.0)
+	0.0
+pod_y(g Game&) real:
+	if g.state == PLAY: return g.sim.y + (g.sim.vy + PULL) * part(g) + g.fix
+	g.y
+road(g Game&) real:
+	g.travel + RATE * part(g)
 flap(g Game&) bool:
 	if g.state == WAIT:
+		if !g.ready: return false
 		g.state = PLAY
 		g.t = 0.0
+		g.acc = 0.0
+		g.fix = 0.0
+		g.sim = sim_new(g.seed)
 		g.vy = FLAP
-		g.flaps += 1
 		return true
 	if g.state == PLAY:
+		before := pod_y(g)
+		sim_flap(g.sim)
+		g.fix += before - pod_y(g)
+		g.presses.push(g.sim.tick - g.last)
+		g.last = g.sim.tick
 		g.vy = FLAP
-		g.flaps += 1
 		return true
-	if g.state == DEAD && g.t >= 0.45:
-		reset(g)
-	return false
-hits(g Game&) int:
-	if g.y < 0.0: return 3
-	if g.y + POD > SEA: return 2
-	for s g.stacks:
-		if POD_X + POD - INSET > s.x && POD_X + INSET < s.x + STACK_W && (g.y + INSET < s.top || g.y + POD - INSET > s.bottom): return 1
-	return 0
+	if g.t >= 0.45: reset(g)
+	false
+crash_kind(s Sim&) int:
+	if s.y < 0.0: return 3
+	if s.y + POD > SEA: return 2
+	1
 step(g Game&, dt real) int:
 	flags ~= 0
 	g.t += dt
-	if g.state == DEAD:
+	g.slide *= exp(-dt * 5.0)
+	if g.slide < 0.05: g.slide = 0.0
+	g.fix *= exp(-dt * 27.0)
+	if g.state == WAIT:
+		fill(g)
+	else if g.state == DEAD:
 		if g.y + POD < SEA + 30.0:
-			g.vy = min(g.vy + GRAVITY * dt, 900.0)
+			g.vy = min(g.vy + FALL * dt, 900.0)
 			g.y += g.vy * dt
-	else if g.state == PLAY:
-		g.acc = min(g.acc + dt, 0.1)
+	else:
+		g.acc += min(dt, 0.1)
 		while g.acc >= STEP && g.state == PLAY:
 			g.acc -= STEP
-			g.vy += GRAVITY * STEP
-			g.y += g.vy * STEP
-			for &s g.stacks:
-				s.x -= SPEED * STEP
-			g.next_x -= SPEED * STEP
-			g.travel += SPEED * STEP
-			for &s g.stacks:
-				if !s.scored && s.x + STACK_W < POD_X:
-					s.scored = true
-					g.score += 1
-					flags |= 1
-			i ~= 0
-			while i < g.stacks.len:
-				if g.stacks[i].x + STACK_W < POD_X - g.behind - 40.0:
-					g.stacks.remove_at(i)
-				else:
-					i += 1
-			fill(g)
-			c := hits(g)
-			if c > 0:
-				g.crash = c
+			sim_step(g.sim)
+			g.travel = g.base + RATE * (g.sim.tick as real)
+			if g.sim.dead:
+				g.crash = crash_kind(g.sim)
 				g.state = DEAD
 				g.t = 0.0
-				g.best = max(g.best, g.score)
-				g.vy = max(g.vy, -70.0)
-				flags |= 2
-	return flags
+				g.acc = 0.0
+				g.best = max(g.best, g.sim.score)
+				flags += 2
+		if g.sim.score > g.score: flags += 1
+		g.score = g.sim.score
+		g.y = g.sim.y
+		g.vy = g.sim.vy * 60.0
+		if g.state == DEAD: g.vy = max(g.vy, -70.0)
+		fill(g)
+	flags
 medal(score int) int:
 	if score >= 100: return 4
 	if score >= 50: return 3
 	if score >= 25: return 2
 	if score >= 10: return 1
-	return 0
+	0
 wants_flap(g Game&) bool:
 	if g.state == WAIT: return true
-	if g.state != PLAY: return false
-	aim ~= FIELD_H / 2.0
-	ci ~= -1
+	if g.state == DEAD: return false
+	cur ~= -1
 	for i g.stacks.len:
-		if g.stacks[i].x + STACK_W >= POD_X - INSET:
-			ci = i
+		if stack_x(g, g.stacks[i]) + STACK_W >= POD_X - INSET:
+			cur = i
 			break
-	if ci >= 0:
-		cur := g.stacks[ci]
-		aim = (cur.top + cur.bottom) / 2.0
-		if ci + 1 < g.stacks.len && cur.x <= POD_X + POD:
-			nxt := g.stacks[ci + 1]
-			aim = clamp((nxt.top + nxt.bottom) / 2.0, cur.top + 74.0, cur.bottom - 70.0)
-	return (g.y + POD / 2.0 > aim + 14.0 && g.vy > -70.0) || (g.y + POD / 2.0 > aim + 70.0 && g.vy > -200.0)
+	aim ~= FIELD_H / 2.0
+	if cur >= 0:
+		here := g.stacks[cur]
+		aim = (here.top + here.bottom) / 2.0
+		if cur + 1 < g.stacks.len && stack_x(g, here) <= POD_X + POD:
+			nxt := g.stacks[cur + 1]
+			aim = clamp((nxt.top + nxt.bottom) / 2.0, here.top + 74.0, here.bottom - 70.0)
+	y := g.sim.y
+	v := g.sim.vy * 60.0
+	(y + POD / 2.0 > aim + 14.0 && v > -70.0) || (y + POD / 2.0 > aim + 70.0 && v > -200.0)

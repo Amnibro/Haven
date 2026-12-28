@@ -8,14 +8,14 @@ use gfx
 use gfx.scene3d
 use shippy
 use shippy_look
+use board
+use board_look
 fade(c float4, a real) float4: float4{c.x, c.y, c.z, c.w * (a as f32)}
 var G = shippy::new_game(7, 0)
 var SEED = 0
 var BEST_PATH byte[>..] = []
 var MENU_OPEN = false
 var QUIT = false
-var WET = false
-var CHEER = false
 var RESULT = 0
 var REPORTED = false
 var NEW_BEST = false
@@ -23,6 +23,8 @@ var OLD_BEST = 0
 var POP = 9.0
 var NOW = 0.0
 var AUTO = false
+var ALONE = true
+var WAITED = 0.0
 load_best(path const byte[:]) int:
 	if path.len == 0: return 0
 	b byte[>..] ~= []
@@ -43,7 +45,7 @@ start(seed int, path const byte[:]):
 	SEED = seed
 	BEST_PATH.clear()
 	BEST_PATH.append(path)
-	G = shippy::new_game(seed, load_best(path))
+	G = shippy::new_game(0, load_best(path))
 	MENU_OPEN = false
 	QUIT = false
 	REPORTED = false
@@ -52,28 +54,67 @@ start(seed int, path const byte[:]):
 	RESULT = 0
 	OLD_BEST = G.best
 	POP = 9.0
+	WAITED = 0.0
+	ALONE = true
+	board_look::hide()
+	board::open()
+	ready(0.0)
+alone():
+	shippy::sow(G, SEED)
+	SEED += 1
+	ALONE = true
+ready(dt real):
+	if G.state != shippy::WAIT: return
+	if !board::linked():
+		if !G.ready: alone()
+		return
+	WAITED += dt
+	if board::usable() && (ALONE || !G.ready || G.seed != board::SEED):
+		shippy::sow(G, board::SEED)
+		ALONE = false
+	else:
+		if !G.ready && WAITED > 2.0: alone()
+	board::freshen()
 tap():
+	was := G.state
+	if was == shippy::WAIT && !G.ready: alone()
 	if shippy::flap(G): sfx::play(sfx::WHOOSH, 0.32, 0.0, 1.25 + 0.1 * sin(NOW * 13.0))
-	if G.state == shippy::WAIT:
+	if was == shippy::WAIT && G.state == shippy::PLAY:
+		if !ALONE && board::usable():
+			board::take_off()
+		else:
+			ALONE = true
+			board::take_off_alone()
+	if was != shippy::WAIT && G.state == shippy::WAIT:
 		OLD_BEST = G.best
 		NEW_BEST = false
+		WAITED = 0.0
+		ready(0.0)
 auto_pilot():
 	if shippy::wants_flap(G): tap()
 input():
 	if MENU_OPEN: return
-	if kit::PRESSED && !kit::TAKEN: tap()
+	if G.state != shippy::DEAD && kit::PRESSED && !kit::TAKEN: tap()
 	if gfx::key_pressed("Space") || gfx::key_pressed("Up"): tap()
+var CHEER = false
+var WET = false
 frame(target gfx::Texture, dt real, now real):
 	NOW = now
-	if gfx::key_pressed("Escape"): MENU_OPEN = !MENU_OPEN
-	if kit::menu_button(): MENU_OPEN = !MENU_OPEN
-	if !MENU_OPEN:
-		if AUTO:
-			auto_pilot()
-		else:
-			input()
+	board_look::tidy()
+	board::tick()
+	if !board_look::OPEN:
+		if gfx::key_pressed("Escape"): MENU_OPEN = !MENU_OPEN
+		if kit::menu_button(): MENU_OPEN = !MENU_OPEN
+		if board::linked() && G.state != shippy::PLAY && !MENU_OPEN:
+			if board_look::trophy_button() || gfx::key_pressed("L"): board_look::show()
+		if !MENU_OPEN && !board_look::OPEN:
+			if AUTO:
+				auto_pilot()
+			else:
+				input()
 	d ~= dt
-	if MENU_OPEN: d = 0.0
+	if MENU_OPEN || (board_look::OPEN && G.state == shippy::PLAY): d = 0.0
+	ready(dt)
 	f := shippy::step(G, d)
 	if (f & 1) != 0:
 		POP = 0.0
@@ -86,6 +127,7 @@ frame(target gfx::Texture, dt real, now real):
 		if NEW_BEST: save_best(G.best)
 		RESULT = G.score
 		REPORTED = false
+		board::landed(G.score, G.sim.tick, G.presses)
 	POP += dt
 	shippy_look::sync(G, kit::W / kit::H, d, now)
 	if shippy_look::SPLASHED && !WET: sfx::play(sfx::SPLASH, 0.8, 0.0, 0.8)
@@ -94,9 +136,10 @@ frame(target gfx::Texture, dt real, now real):
 		CHEER = true
 		sfx::play(sfx::WIN, 0.7, 0.0, 1.0)
 	s3d::render(target)
-	hud()
+	hud(dt)
+	board_look::names()
 	kit::draw(target);
-hud():
+hud(dt real):
 	u := kit::U
 	if G.state == shippy::PLAY || G.state == shippy::DEAD:
 		s byte[>..] ~= []
@@ -107,9 +150,13 @@ hud():
 		kit::label(0.0, ty, kit::W, 40.0 * u, "Shippy Container", kit::HEAD, kit::INK, 1)
 		py := ty + 40.0 * u + 17.0 * u
 		ph := kit::pill(kit::W / 2.0, py, "Tap, click or press Space to fly", 1.0)
-		best byte[>..] ~= []
-		format(best, "Best ", G.best)
-		if G.best > 0: kit::pill(kit::W / 2.0, py + ph + 10.0 * u, best, 1.0)
+		if G.best > 0:
+			best byte[>..] ~= []
+			format(best, "Best ", G.best)
+			kit::pill(kit::W / 2.0, py + ph + 10.0 * u, best, 1.0)
+	if board_look::OPEN:
+		board_look::view(dt)
+		return
 	if G.state == shippy::DEAD && G.t >= 0.7: result_card()
 	if MENU_OPEN: menu_panel()
 medal_name(m int) const byte[:]:
@@ -126,50 +173,127 @@ medal_color(m int) float4:
 		3 => float4{1.0, 0.8, 0.25, 1.0}
 		4 => float4{0.7, 0.95, 1.0, 1.0}
 		_ => kit::MUTED
+picks() int[..5]:
+	out int[..5] ~= []
+	n := board::ROWS.len
+	if n <= 5:
+		for i n: out.push(i)
+	else if board::PLACE <= 5:
+		for i 5: out.push(i)
+	else:
+		last := min(board::PLACE, n - 1)
+		out.push(0)
+		out.push(1)
+		for i last - 2..last + 1: out.push(i)
+	return out
+standings(x real, y real, w real, h real):
+	u := kit::U
+	step := h / 5.0
+	list := picks()
+	for k, i list: board_look::row(k, x, y + i * step, w, step - 3.0 * u, false)
+	if list.len == 0:
+		msg byte[>..] ~= []
+		if board::STATE == board::NONE || board::STATE == board::LOADING:
+			msg.append("Loading the board...")
+		else if board::STATE == board::FAILED:
+			msg.append("The board isn't loading.")
+		else if board::STATE == board::READY:
+			msg.append("No runs yet. Be the first!")
+		kit::text(x, y, w, h, msg, 12.0, board_look::SOFT, 1)
+	if !kit::TAKEN && kit::tapped_in(x, y, w, h): board_look::show()
+verdict(x real, y real, w real, h real):
+	u := kit::U
+	s byte[>..] ~= []
+	board::say(s)
+	if s.len == 0: s.append("Pass one stack to get on the board.")
+	c ~= float4{1.0, 0.72, 0.55, 1.0}
+	if board::RUN == board::SAVED && board::RAISED:
+		c = board_look::GLOW
+	else if board::RUN == board::SAVING || board::RUN == board::SAVED || board::RUN == board::IDLE:
+		c = board_look::WHITE
+	tw ~= w
+	if board::RUN == board::AWAY && board::HELD.len > 0:
+		tw -= 104.0 * u
+		if board_look::key(x + w - 97.0 * u, y + (h - 36.0 * u) / 2.0, 97.0 * u, 36.0 * u, "Try again", 13): board::again()
+	kit::text(x, y, tw, h, s, 11.0, c, 1)
 result_card():
 	u := kit::U
-	a := clamp((G.t - 0.7) / 0.3, 0.0, 1.0)
-	pw ~= 340.0 * u
-	if pw > 0.92 * kit::W: pw = 0.92 * kit::W
-	ph := 320.0 * u
+	linked := board::linked()
+	wide := linked && kit::W > 1.15 * kit::H
+	pw ~= min(340.0 * u, 0.92 * kit::W)
+	ph ~= 245.0 * u
+	if wide:
+		pw = min(720.0 * u, 0.94 * kit::W)
+		ph = min(347.0 * u, kit::H - 28.0 * u)
+	else if linked:
+		pw = min(360.0 * u, 0.92 * kit::W)
+		ph = 500.0 * u
 	kit::dim(1.0)
-	left, top := kit::panel(pw, ph)
-	kit::text(left, top + 24.0 * u, pw, 32.0 * u, "Game over", kit::TITLE, fade(kit::INK, a), 1)
-	cw := pw / 2.0
-	kit::text(left, top + 74.0 * u, cw, 17.0 * u, "Score", kit::CAPTION, fade(kit::MUTED, a), 1)
-	kit::text(left + cw, top + 74.0 * u, cw, 17.0 * u, "Best", kit::CAPTION, fade(kit::MUTED, a), 1)
+	left := (kit::W - pw) / 2.0
+	top := (kit::H - ph) / 2.0 + 27.0 * u * (1.0 - kit::popped())
+	board_look::slab(left, top, pw, ph, board_look::PLATE, 10)
+	board_look::slab(left - 5.0 * u, top, pw + 10.0 * u, 50.0 * u, board_look::BEAM, 11)
+	kit::text(left - 5.0 * u, top, pw + 10.0 * u, 50.0 * u, "Game over", 17.0, board_look::DARK, 1)
+	cw ~= pw
+	if wide: cw = 0.44 * pw
+	half := cw / 2.0
+	kit::text(left, top + 64.0 * u, half, 17.0 * u, "Score", kit::CAPTION, board_look::SOFT, 1)
+	bc ~= board_look::WHITE
+	if NEW_BEST:
+		bc = board_look::GLOW
+		kit::text(left + half, top + 64.0 * u, half, 17.0 * u, "New best", kit::CAPTION, board_look::GLOW, 1)
+	else:
+		kit::text(left + half, top + 64.0 * u, half, 17.0 * u, "Best", kit::CAPTION, board_look::SOFT, 1)
 	sc byte[>..] ~= []
 	format(sc, G.score)
 	bs byte[>..] ~= []
 	format(bs, G.best)
-	bc ~= kit::INK
-	if NEW_BEST: bc = kit::ACCENT
-	kit::text(left, top + 97.0 * u, cw, 48.0 * u, sc, kit::DISPLAY, fade(kit::INK, a), 1)
-	kit::text(left + cw, top + 97.0 * u, cw, 48.0 * u, bs, kit::DISPLAY, fade(bc, a), 1)
+	kit::text(left, top + 84.0 * u, half, 46.0 * u, sc, 37.0, board_look::WHITE, 1)
+	kit::text(left + half, top + 84.0 * u, half, 46.0 * u, bs, 37.0, bc, 1)
 	m := shippy::medal(G.score)
 	if m > 0:
-		mc := medal_color(m)
-		mx := left + (pw - 150.0 * u) / 2.0
-		kit::ring(mx, top + 167.0 * u, 150.0 * u, 32.0 * u, fade(mc, 0.17 * a), fade(mc, a), 1.5 * u, 15.0 * u)
-		kit::text(mx, top + 167.0 * u, 150.0 * u, 32.0 * u, medal_name(m), kit::SMALL, fade(mc, a), 1)
+		won byte[>..] ~= []
+		format(won, medal_name(m), " medal")
+		kit::text(left, top + 141.0 * u, cw, 26.0 * u, won, kit::SMALL, medal_color(m), 1)
 	else:
 		more byte[>..] ~= []
 		format(more, 10 - G.score, " more for bronze")
-		kit::text(left, top + 167.0 * u, pw, 32.0 * u, more, kit::SMALL, fade(kit::MUTED, a), 1)
-	if NEW_BEST: kit::text(left, top + 207.0 * u, pw, 20.0 * u, "New best!", kit::SMALL, fade(kit::GOOD, a), 1)
-	bw := (pw - 48.0 * u - 12.0 * u) / 2.0
-	by := top + ph - 24.0 * u - 48.0 * u
-	if kit::button(left + 24.0 * u, by, bw, 48.0 * u, "Play again", 1):
-		tap()
-		tap()
-	if kit::button(left + 24.0 * u + bw + 12.0 * u, by, bw, 48.0 * u, "Leave", 0): QUIT = true
-	if kit::PRESSED && !kit::TAKEN && G.t > 1.0 && (kit::PX < left || kit::PX > left + pw || kit::PY < top || kit::PY > top + ph):
-		kit::TAKEN = true
-		tap()
+		kit::text(left, top + 141.0 * u, cw, 26.0 * u, more, kit::SMALL, board_look::SOFT, 1)
+	if linked:
+		verdict(left + 17.0 * u, top + 173.0 * u, cw - 34.0 * u, 40.0 * u)
+		if wide:
+			standings(left + cw, top + 64.0 * u, pw - cw - 17.0 * u, ph - 78.0 * u)
+		else:
+			standings(left + 17.0 * u, top + 220.0 * u, pw - 34.0 * u, 205.0 * u)
+	bx := left + 17.0 * u
+	ky := top + ph - 65.0 * u
+	kh := 48.0 * u
+	gap := 8.0 * u
+	room := cw - 34.0 * u
+	if linked:
+		one := (room - 2.0 * gap) / 4.0
+		if board_look::key(bx, ky, 2.0 * one, kh, "Play again", 12):
+			tap()
+			tap()
+		if board_look::key(bx + 2.0 * one + gap, ky, one, kh, "Board", 13): board_look::show()
+		if board_look::key(bx + 3.0 * one + 2.0 * gap, ky, one, kh, "Leave", 15): QUIT = true
+	else:
+		two := (room - gap) / 2.0
+		if board_look::key(bx, ky, two, kh, "Play again", 12):
+			tap()
+			tap()
+		if board_look::key(bx + two + gap, ky, two, kh, "Leave", 15): QUIT = true
+	if kit::PRESSED && !kit::TAKEN && G.t > 1.0:
+		if kit::PX < left || kit::PX > left + pw || kit::PY < top || kit::PY > top + ph:
+			kit::TAKEN = true
+			tap()
 menu_panel():
 	if !MENU_OPEN: return
 	u := kit::U
-	x, y0, w := kit::sheet("Paused", 4)
+	linked := board::linked()
+	n ~= 4
+	if linked: n = 5
+	x, y0, w := kit::sheet("Paused", n)
 	h := 48.0 * u
 	step := 58.0 * u
 	lab byte[>..] ~= []
@@ -178,14 +302,22 @@ menu_panel():
 		shippy::reset(G)
 		OLD_BEST = G.best
 		NEW_BEST = false
+		WAITED = 0.0
+		ready(0.0)
 		MENU_OPEN = false
 		return
+	sy ~= y0 + 2.0 * step
+	if linked:
+		if kit::button(x, sy, w, h, "Leaderboard", 0):
+			MENU_OPEN = false
+			board_look::show()
+		sy += step
 	if sfx::MUTED:
 		lab.append("Sound: Off")
 	else:
 		lab.append("Sound: On")
-	if kit::button(x, y0 + 2.0 * step, w, h, lab, 0): sfx::MUTED = !sfx::MUTED
-	if kit::button(x, y0 + 3.0 * step, w, h, "Leave", 0): QUIT = true
+	if kit::button(x, sy, w, h, lab, 0): sfx::MUTED = !sfx::MUTED
+	if kit::button(x, sy + step, w, h, "Leave", 0): QUIT = true
 demo_set(name const byte[:]):
 	start(7, "")
 	if name == "wait": return
@@ -195,13 +327,6 @@ demo_set(name const byte[:]):
 			auto_pilot()
 			shippy::step(G, 1.0 / 60.0)
 		if name == "menu": MENU_OPEN = true
-		return
-	if name == "crash":
-		AUTO = true
-		for i 520:
-			auto_pilot()
-			shippy::step(G, 1.0 / 60.0)
-		AUTO = false
 		return
 	if name == "dead":
 		AUTO = true

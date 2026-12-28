@@ -9,9 +9,9 @@ use golf_play
 use shippy_play
 use pool_look
 use shippy_look
+use board
 use gfx.hud
 SCREEN ~= 0
-SHOWN ~= 0
 PICK ~= 0
 BEST_PATH byte[>..] ~= []
 GAME byte[>..] ~= []
@@ -20,6 +20,7 @@ LEVEL ~= 1
 CLOTH ~= 0
 SEED ~= 0
 SIZE int2 ~= default<int2>()
+SHOWN ~= 0
 LAST ~= 0.0
 SCORES byte[>..] ~= []
 SHIPPY_BEST ~= 0
@@ -136,8 +137,8 @@ frame(target gfx::Texture, w int, h int, dt real, now real):
 	if SCREEN != SHOWN:
 		SHOWN = SCREEN
 		kit::FADE = 1.0
-	beds := [-1, sfx::CLUB, sfx::MEADOW, sfx::HARBOR]
-	sfx::ambient(beds[SCREEN], 0.17)
+	room := if SCREEN == 1 { sfx::CLUB } else if SCREEN == 2 { sfx::MEADOW } else if SCREEN == 3 { sfx::HARBOR } else { -1 }
+	sfx::ambient(room, 0.17)
 	if SCREEN == 0 || SCREEN == 3: sfx::roll(sfx::FELT, 0.0, 0.0, 1.0)
 	if SCREEN == 0:
 		menu(target, now)
@@ -186,21 +187,28 @@ demo(prefix const byte[:], w int, h int, reel bool):
 	SIZE = int2{w, h}
 	target := gfx::texture2d(w, h, gfx::RGBA8, gfx::SAMPLED | gfx::COLOR_TARGET)
 	t ~= 0.0
-	film(name const byte[:], n int, every int, dt real):
+	shot(name const byte[:]):
 		SHOWN = SCREEN
 		kit::OPEN_K = 1.0
 		kit::OPEN_F = kit::FRAME
-		for i n:
-			t += dt
-			frame(target, w, h, dt, t)
-			gfx::flush()
-			if (i + 1) % every == 0:
-				path byte[>..] ~= []
-				if reel: format(path, prefix, "_", name, "_", 100 + i, ".png")
-				else: format(path, prefix, "_", name, ".png")
-				gfx::save_png(target, path)
+		if reel:
+			for i 84:
+				t += 0.0167
+				frame(target, w, h, 0.0167, t)
+				gfx::flush()
+				if i % 7 == 0:
+					path byte[>..] ~= []
+					format(path, prefix, "_", name, "_", 100 + i, ".png")
+					gfx::save_png(target, path)
+		else:
+			for i 4:
+				t += 0.05
+				frame(target, w, h, 0.05, t)
+				gfx::flush()
+			path byte[>..] ~= []
+			format(path, prefix, "_", name, ".png")
+			gfx::save_png(target, path)
 		print("shot ", name)
-	shot(name const byte[:]): film(name, if reel { 84 } else { 4 }, if reel { 7 } else { 4 }, if reel { 0.0167 } else { 0.05 })
 	pool_run(name const byte[:], k int):
 		SCREEN = 1
 		pool_play::start(0, 2, k % 5, 7)
@@ -296,6 +304,10 @@ main():
 			SCORES.clear()
 			SCORES.append(a[i + 1])
 			i += 1
+		else if a[i] == "--net" && i + 1 < a.len:
+			board::NET.clear()
+			board::NET.append(a[i + 1])
+			i += 1
 		else if a[i] == "--frames":
 			PAGED = true
 		i += 1
@@ -313,7 +325,8 @@ main():
 	SIZE = sz
 	if GAME.len > 0: go(GAME)
 	if PAGED: return
-	while gfx::frame(): step();
+	while gfx::frame():
+		step();
 step():
 	if gfx::backgrounded(): return
 	sz := gfx::screen_size()

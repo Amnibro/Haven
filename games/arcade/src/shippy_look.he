@@ -534,9 +534,8 @@ lights():
 	s3d::look.saturation = 1.3
 	s3d::look.contrast = 1.1
 	s3d::look.warmth = 0.05;
-world_x(g shippy::Game&, x real) real: (x + g.travel - shippy::POD_X) / 10.0
+world_x(g shippy::Game&, s shippy::Stack) real: (s.at + g.slide - shippy::POD_X) / 10.0
 world_y(y real) real: (shippy::SEA - y) / 10.0
-lead(g shippy::Game&) real: if g.state == shippy::PLAY { g.acc } else { 0.0 }
 ident() linalg::Quat: linalg::qaxis(pt(0.0, 0.0, 1.0), 0.0)
 put_q(item int, t float3, q linalg::Quat, s float3):
 	s3d::items[item].visible = true
@@ -557,7 +556,7 @@ camera(g shippy::Game&, aspect real, dt real, now real):
 	g.behind = behind * 10.0 + 40.0
 	g.ahead = ahead * 10.0 + 90.0
 	d := vis_h / (2.0 * tan(FOV / 2.0))
-	CAMX = (g.travel + shippy::SPEED * lead(g)) / 10.0 - behind + vis_w / 2.0
+	CAMX = shippy::road(g) / 10.0 - behind + vis_w / 2.0
 	SHAKE = SHAKE * exp(-dt * 5.0)
 	off := ptd(SHAKE * 0.7 * sin(now * 47.0), SHAKE * 0.7 * cos(now * 39.0), 0.0)
 	s3d::view.eye = ptd(CAMX, 30.0 + 0.1 * d, d) + off
@@ -603,7 +602,7 @@ stacks(g shippy::Game&):
 			PARTS.push(s3d::add(CABLE_ASSET))
 			PARTS.push(s3d::add(TROLLEY_ASSET))
 			PARTS.push(s3d::add(PONTOON_ASSET))
-		wx := world_x(g, s.x) + 3.5
+		wx := world_x(g, s) + 3.5
 		ytop ~= s.top
 		j ~= 0
 		while s.top - 2.0 - 30.0 * j - 28.0 >= 0.0:
@@ -643,7 +642,7 @@ stacks(g shippy::Game&):
 	for p first..PARTS.len: hide(PARTS[p]);
 pod_center(g shippy::Game&, now real) float3:
 	bob := if g.state == shippy::WAIT { 0.7 * sin(now * 3.0) } else { 0.0 }
-	ptd((g.travel + shippy::SPEED * lead(g)) / 10.0 + 2.2, world_y(g.y + g.vy * lead(g) + 22.0) + bob, 0.0)
+	ptd(shippy::road(g) / 10.0 + 2.2, world_y(shippy::pod_y(g) + 22.0) + bob, 0.0)
 rot_z(x real, y real, z real, a real) float3: ptd(x * cos(a) - y * sin(a), x * sin(a) + y * cos(a), z)
 pod(g shippy::Game&, now real, dt real):
 	tilt ~= 0.0
@@ -674,7 +673,7 @@ effects(g shippy::Game&, now real):
 		SHAKE = 1.0
 		if g.crash != 2 && SPARKS:
 			sparks::burst(c, pt(-1.0, 0.4, 0.3), 70, 17.0, 1.2, 0.8, s3d::f4(2.4, 1.2, 0.35, 1.0), 0.28, g.score + 3)
-	if g.state == shippy::DEAD && !SPLASHED && g.y + shippy::POD >= shippy::SEA:
+	if g.state == shippy::DEAD && !SPLASHED && shippy::pod_y(g) + shippy::POD >= shippy::SEA:
 		SPLASHED = true
 		if SPARKS:
 			sparks::burst(pt(c.x, 0.0, 0.0), pt(0.0, 1.0, 0.2), 90, 13.0, 0.7, 1.1, s3d::f4(0.8, 0.9, 1.0, 1.0), 0.3, 7)
