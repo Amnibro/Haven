@@ -14,7 +14,7 @@ addEventListener('unhandledrejection', e => { if (/Instance reference|device (wa
 try {
   const get = async (p, ...urls) => { for (const u of urls) { const r = await fetch(u).catch(() => null); if (r?.ok) return files.set(p, new Uint8Array(await r.arrayBuffer())); } };
   await Promise.all([get('assets/fonts/Nunito-Bold.ttf', 'assets/fonts/Nunito-Bold.ttf'), get('assets/shippy/avatar.png', '../bird-avatar.png', 'assets/shippy/avatar.png')]);
-  const { start } = await import('./helium.js?v=1227');
+  const { start } = await import('./helium.js?v=1227-a4665e66e');
   const rt = await start({ wasm: 'arcade.wasm?v=1227', files, onsave, jspi: false, onerror: fail, args: ['arcade', '--frames', ...(game ? ['--game', game] : [])] });
   const tick = t => { if (failed || !rt.alive()) return; rt.call('he_frame', t); requestAnimationFrame(tick); };
   requestAnimationFrame(tick);
