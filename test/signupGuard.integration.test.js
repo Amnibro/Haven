@@ -5,6 +5,7 @@ const http = require('node:http');
 const { createHarness } = require('./socketServerHarness');
 const PORT = 3779;
 const h = createHarness(PORT, 'signup-guard');
+let A, R;
 const signUp = (username, ip) => new Promise((res, rej) => {
   const d = JSON.stringify({ username, password: 'access12345', eulaVersion: '2.0', ageVerified: true });
   const r = http.request({ host: 'localhost', port: PORT, path: '/api/auth/register', method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(d), 'X-Forwarded-For': ip } }, (x) => { let b = ''; x.on('data', (c) => (b += c)); x.on('end', () => { let j = null; try { j = JSON.parse(b); } catch { j = { raw: b }; } res({ status: x.statusCode, ...j }); }); });
@@ -14,12 +15,12 @@ test.before(() => h.start());
 test.after(() => h.stop());
 test('a guard bot checks sign-ups, removes unused ones with their address, and never a used account', async () => {
   const admin = await h.register('admin');
-  const A = await h.connect(admin.token);
+  A = await h.connect(admin.token);
   const real = await h.register('realmember');
   const M = await h.connect(real.token);
   await h.channels(M);
   const made = await h.ask(A, 'create-bot', { name: 'gatekeeper' });
-  const R = await h.connect(made.token);
+  R = await h.connect(made.token);
   const spam = await signUp('git_root', '203.0.113.9');
   const twin = await signUp('git_owner', '203.0.113.9');
   assert.ok(spam.user && twin.user, JSON.stringify([spam, twin]));
@@ -51,4 +52,26 @@ test('a guard bot checks sign-ups, removes unused ones with their address, and n
   assert.strictEqual(log[0].actor_username, 'gatekeeper');
   const local = await h.register('homemate');
   assert.deepStrictEqual(await h.ask(R, 'remove-signup', { userId: local.id }), { ok: true, username: 'homemate', ipBanned: 0 }, 'an address the admin or this machine uses stays open');
+});
+test('what a removed account left behind goes from open screens', async () => {
+  const listed = h.next(A, 'channels-list', (chs) => Array.isArray(chs) && chs.some((c) => c.name === 'lobby'));
+  A.emit('create-channel', { name: 'lobby' });
+  const lobby = (await listed).find((c) => c.name === 'lobby');
+  A.emit('update-server-setting', { key: 'welcome_message', value: 'Hi {user}!' });
+  A.emit('enter-channel', { code: lobby.code });
+  await new Promise((r) => setTimeout(r, 300));
+  const greeted = h.next(A, 'welcome-message', (d) => d.message.welcomeName === 'git_admin');
+  const spam = await signUp('git_admin', '203.0.113.11');
+  const { message } = await greeted;
+  const gone = h.next(A, 'message-deleted', (d) => d.channelCode === lobby.code && d.messageId === message.id);
+  assert.ok((await h.ask(R, 'remove-signup', { userId: spam.user.id })).ok);
+  assert.ok(await gone, 'the greeting is taken off the screen');
+  const chatty = await h.register('chatty');
+  const C = await h.connect(chatty.token);
+  await h.channels(C);
+  C.emit('enter-channel', { code: lobby.code });
+  for (let i = 0; i < 8; i++) { const seen = h.next(A, 'new-message', (d) => d.message?.content === `line ${i}`); C.emit('send-message', { code: lobby.code, content: `line ${i}` }); assert.ok(await seen, `line ${i}`); }
+  const purged = h.next(A, 'messages-purged', (d) => d.channelCode === lobby.code && d.userId === chatty.id);
+  A.emit('delete-user', { userId: chatty.id, scrubMessages: true });
+  assert.ok(await purged, 'many messages go with one event per channel');
 });
