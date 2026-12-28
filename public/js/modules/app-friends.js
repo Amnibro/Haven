@@ -47,7 +47,7 @@ _friendsOpen() {
       this.socket.emit('find-user', { name }, (u) => {
         if (u?.error === 'rate') return this._showToast(t('friends.slow_down'), 'error');
         if (!u) return this._showToast(t('friends.not_found', { name }), 'error');
-        this.socket.emit('start-dm', { targetUserId: u.id });
+        this._startDm(u.id);
         this._showToast(t('users.opening_dm', { name: u.displayName }), 'info');
         input.value = '';
         close();
@@ -73,7 +73,7 @@ _friendsRender() {
     row.innerHTML = `<span class="friends-dot ${online ? 'on' : 'off'}" aria-hidden="true"></span><span class="friends-name"></span><span class="friends-state">${online ? t('friends.online') : t('friends.offline')}</span><button type="button" class="btn-sm friends-dm">💬</button><button type="button" class="btn-sm friends-remove" aria-label="${t('friends.remove')}">✕</button>`;
     row.querySelector('.friends-name').textContent = name;
     row.querySelector('.friends-dm').title = t('friends.message');
-    row.querySelector('.friends-dm').addEventListener('click', () => { this.socket.emit('start-dm', { targetUserId: id }); document.getElementById('friends-modal').style.display = 'none'; });
+    row.querySelector('.friends-dm').addEventListener('click', () => { this._startDm(id); document.getElementById('friends-modal').style.display = 'none'; });
     row.querySelector('.friends-name').addEventListener('click', () => this.socket.emit('get-user-profile', { userId: id }, (p) => { if (p && !p.error) this._showProfilePopup(p); }));
     row.querySelector('.friends-remove').addEventListener('click', () => this._friendsToggle(id));
     list.appendChild(row);
