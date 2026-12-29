@@ -49,7 +49,7 @@ main():
 		if a[i] == "low": board_look::AIM = 700.0
 		if a[i] == "ask": board_look::ASK = board::ROWS[2].id
 		hand("saved_names", "tell_names")
-		run(27)
+		run(77)
 		run(3)
 		path byte[>..] ~= []
 		format(path, a[1], "_", a[i], ".png")

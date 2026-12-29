@@ -19,6 +19,7 @@ SOFT := float4{0.78, 0.78, 0.75, 1.0}
 DARK := float4{0.09, 0.08, 0.06, 1.0}
 GLOW := float4{1.0, 0.80, 0.28, 1.0}
 struct Skin { kind int, paint int, w int, h int, img int }
+struct Job { kind int, paint int, w int, h int, bolt real, rush bool }
 struct Pic { name byte[..200], img int, w real, h real }
 var OPEN bool = false
 var SCROLL real = 0.0
@@ -32,7 +33,9 @@ var SETTLED bool = false
 var LOADED real = 0.0
 var SKINS Skin[>..]
 var SPARE int[>..]
-var BUDGET int = 0
+var JOBS Job[>..]
+var ART byte[>..]
+var DONE int = 0
 var BOLT real = 5.0
 var SEEN_W real = 0.0
 var SEEN_H real = 0.0
@@ -66,7 +69,7 @@ mix3(a float3, b float3, t real) float3:
 rise(a real, b real, x real) real:
 	t := clamp((x - a) / (b - a), 0.0, 1.0)
 	t * t * (3.0 - 2.0 * t)
-steel(kind int, paint_index int, w int, h int) byte[>..]:
+steel(kind int, paint_index int, w int, h int, from int, to int) byte[>..]:
 	out byte[>..] ~= []
 	hh := h as real
 	ww := w as real
@@ -74,10 +77,10 @@ steel(kind int, paint_index int, w int, h int) byte[>..]:
 	seed := 31 + 7 * paint_index + kind
 	rail := 0.11 * hh
 	post := 0.17 * hh
-	for j h:
+	for j from..to:
+		fy := (j as real) + 0.5
 		for i w:
 			fx := (i as real) + 0.5
-			fy := (j as real) + 0.5
 			s ~= 1.0
 			col ~= base
 			n1 := pool_look::vnoise(fx / (1.1 * hh), fy / (0.7 * hh), 64, seed)
@@ -90,9 +93,9 @@ steel(kind int, paint_index int, w int, h int) byte[>..]:
 				if ex < post && ey < 0.25 * hh:
 					col = mix3(base, float3{0.35, 0.35, 0.35}, 0.35)
 					s = 1.02
-					hx := (ex - 0.5 * post) / (0.23 * post)
-					hy := (ey - 0.125 * hh) / (0.07 * hh)
-					if hx * hx + hy * hy < 1.0: s = 0.22
+					ox := (ex - 0.5 * post) / (0.23 * post)
+					oy := (ey - 0.125 * hh) / (0.07 * hh)
+					if ox * ox + oy * oy < 1.0: s = 0.22
 				else if ex < post:
 					if fx < ww - fx: s = 1.12 - 0.26 * ex / post
 					else: s = 0.86 + 0.2 * ex / post
@@ -101,8 +104,8 @@ steel(kind int, paint_index int, w int, h int) byte[>..]:
 				else if fy > hh - rail:
 					s = 1.12 - 0.38 * (fy - hh + rail) / rail
 				else:
-					u := (fx - post) / (0.44 * hh)
-					t := u - floor(u)
+					q := (fx - post) / (0.44 * hh)
+					t := q - floor(q)
 					s = 1.02 + (0.74 - 1.02) * rise(0.30, 0.36, t) + (0.90 - 0.74) * rise(0.46, 0.52, t) + (1.17 - 0.90) * rise(0.78, 0.84, t) + (1.02 - 1.17) * rise(0.95, 1.0, t)
 					s *= 1.0 - 0.42 * exp(-(fy - rail) / (0.07 * hh))
 					s *= 1.0 - 0.3 * exp(-(ex - post) / (0.06 * hh))
@@ -113,8 +116,8 @@ steel(kind int, paint_index int, w int, h int) byte[>..]:
 			else if kind == PLATE:
 				s = 1.0 + 0.5 * exp(-fy / 1.3) - 0.45 * exp(-(hh - fy) / 1.8) + 0.2 * exp(-fx / 1.3) - 0.3 * exp(-(ww - fx) / 1.6)
 				b := min(min(0.085 * hh, 0.2 * ww), BOLT)
-				dx := min(fabs(fx - 2.0 * b), fabs(ww - 2.0 * b - fx))
-				dy := min(fabs(fy - 2.0 * b), fabs(hh - 2.0 * b - fy))
+				dx := ex - 2.0 * b
+				dy := ey - 2.0 * b
 				d := sqrt(dx * dx + dy * dy)
 				if d < b: s = 1.35 - 0.5 * d / b
 				else if d <= 1.4 * b: s = 0.6
@@ -138,25 +141,29 @@ steel(kind int, paint_index int, w int, h int) byte[>..]:
 			else if kind == KEY: near = 0.12
 			r := clamp((n3 - 0.71) * 7.0, 0.0, 1.0) * near * 0.75
 			col = mix3(col, float3{0.33, 0.16, 0.08}, r)
-			out.push((clamp(col.x * s, 0.0, 1.0) * 255.0) as byte)
-			out.push((clamp(col.y * s, 0.0, 1.0) * 255.0) as byte)
-			out.push((clamp(col.z * s, 0.0, 1.0) * 255.0) as byte)
+			out.push((clamp((col.x as real) * s, 0.0, 1.0) * 255.0) as byte)
+			out.push((clamp((col.y as real) * s, 0.0, 1.0) * 255.0) as byte)
+			out.push((clamp((col.z as real) * s, 0.0, 1.0) * 255.0) as byte)
 			out.push(255)
 	out
 skin(kind int, paint_index int, w real, h real) int:
+	limit ~= 70000.0
+	if kind == PLATE: limit = 150000.0
 	f ~= 1.0
-	if w * h > 150000.0: f = sqrt(w * h / 150000.0)
-	pw := max((w / f) as int, 8)
-	ph := max((h / f) as int, 8)
-	for e SKINS:
-		if e.kind == kind && e.paint == paint_index && e.w == pw && e.h == ph: return e.img
-	if BUDGET <= 0: return -1
-	BUDGET -= 1
-	BOLT = 5.0 * kit::U / f
-	rgba := steel(kind, paint_index, pw, ph)
-	img := store(pw, ph, rgba)
-	SKINS.push(Skin{kind, paint_index, pw, ph, img})
-	return img
+	if w * h > limit: f = sqrt(w * h / limit)
+	pw := max(round(w / f) as int, 8)
+	ph := max(round(h / f) as int, 8)
+	for &s SKINS:
+		if s.kind == kind && s.paint == paint_index && s.w == pw && s.h == ph: return s.img
+	for &j JOBS:
+		if j.kind == kind && j.paint == paint_index && j.w == pw && j.h == ph:
+			j.rush = true
+			return -1
+	JOBS.push(Job{kind: kind, paint: paint_index, w: pw, h: ph, bolt: 5.0 * kit::U / f, rush: true})
+	return -1
+stock(kind int, paint_index int, w real, h real):
+	if JOBS.len > 0: return
+	if skin(kind, paint_index, w, h) < 0: JOBS[0].rush = false
 store(w int, h int, rgba const byte[:]) int:
 	if SPARE.len > 0:
 		slot := SPARE.pop()
@@ -431,12 +438,39 @@ hide():
 	ASK = 0
 	MUTE = false
 tidy():
-	BUDGET = 2
 	if kit::W != SEEN_W || kit::H != SEEN_H:
-		for &e SKINS: drop(e.img)
+		for &s SKINS: drop(s.img)
 		SKINS.clear()
+		JOBS.clear()
+		ART.clear()
+		DONE = 0
 		SEEN_W = kit::W
 		SEEN_H = kit::H
+	left ~= 5000
+	for &j JOBS:
+		if j.rush: left = 20000
+	while left > 0 && JOBS.len > 0:
+		job := JOBS[0]
+		BOLT = job.bolt
+		upto := min(job.h, DONE + max(1, left / job.w))
+		rows := steel(job.kind, job.paint, job.w, job.h, DONE, upto)
+		ART.append(rows)
+		left -= (upto - DONE) * job.w
+		DONE = upto
+		if DONE >= job.h:
+			img := store(job.w, job.h, ART)
+			SKINS.push(Skin{job.kind, job.paint, job.w, job.h, img})
+			ART.clear()
+			DONE = 0
+			JOBS.remove_at(0)
+prepare():
+	u := kit::U
+	bw := min(kit::W - 28.0 * u, 560.0 * u)
+	stock(BEAM, 11, bw + 10.0 * u, 62.0 * u)
+	stock(PLATE, 10, bw + 10.0 * u, 58.0 * u)
+	stock(PLATE, 15, 12.0 * u, kit::H - 2.0 * max(14.0 * u, (kit::H - 780.0 * u) / 2.0) - 120.0 * u)
+	stock(KEY, 10, 42.0 * u, 42.0 * u)
+	for &e board::ROWS: stock(BOX, coat(e.place, e.mine), bw - 32.0 * u, ROW_H * u)
 scroller(dt real, y real, tall real):
 	u := kit::U
 	far := most(tall)
@@ -584,7 +618,8 @@ view(dt real):
 			for k 3:
 				ry := y + 7.0 * u + (k as real) * ROW_STEP * u
 				if ry + rh <= y + tall: kit::ring(x + 16.0 * u, ry, bw - 32.0 * u, rh, float4{1.0, 1.0, 1.0, 0.025}, float4{1.0, 1.0, 1.0, 0.1}, u, 3.0 * u)
-		mid := y + tall / 2.0
+		mid ~= y + tall / 2.0
+		if tall > 340.0 * u: mid += 20.0 * u
 		if board::STATE == board::LOADING || board::STATE == board::NONE:
 			kit::label(x, mid - 30.0 * u, bw, 60.0 * u, "Loading the board...", 13.0, SOFT, 1)
 		else if board::STATE == board::FAILED:

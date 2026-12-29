@@ -292,7 +292,7 @@ say(out byte[>..]&):
 		if RAISED:
 			format(out, "You're number ", PLACE, " on the board!")
 		else if PLACE > 0:
-			format(out, "You're number ", PLACE, " with your best run of ", MY_BEST, ".")
+			format(out, "You're number ", PLACE, " with ", MY_BEST, ".")
 		else:
 			out.append("Saved. The board shows the top 50.")
 	else if RUN == SIGNED_OUT:
@@ -304,4 +304,6 @@ say(out byte[>..]&):
 	else if RUN == APP:
 		out.append("Not on the board. This app can't save runs yet.")
 	else if RUN == BLOCKED:
-		out.append("Not on the board. This account can't save runs.");
+		out.append("Not on the board. This account can't save runs.")
+	else if RUN == IDLE && PLACE > 0:
+		format(out, "You're number ", PLACE, " with ", MY_BEST, ".");

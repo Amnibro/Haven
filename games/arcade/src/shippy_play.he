@@ -102,6 +102,9 @@ frame(target gfx::Texture, dt real, now real):
 	NOW = now
 	board_look::tidy()
 	board::tick()
+	if board::PLACE > 0 && board::MY_BEST > G.best:
+		G.best = board::MY_BEST
+		if OLD_BEST < board::MY_BEST: OLD_BEST = board::MY_BEST
 	if !board_look::OPEN:
 		if gfx::key_pressed("Escape"): MENU_OPEN = !MENU_OPEN
 		if kit::menu_button(): MENU_OPEN = !MENU_OPEN
@@ -115,6 +118,7 @@ frame(target gfx::Texture, dt real, now real):
 	d ~= dt
 	if MENU_OPEN || (board_look::OPEN && G.state == shippy::PLAY): d = 0.0
 	ready(dt)
+	if !board_look::OPEN: prepare()
 	f := shippy::step(G, d)
 	if (f & 1) != 0:
 		POP = 0.0
@@ -216,7 +220,7 @@ verdict(x real, y real, w real, h real):
 		tw -= 104.0 * u
 		if board_look::key(x + w - 97.0 * u, y + (h - 36.0 * u) / 2.0, 97.0 * u, 36.0 * u, "Try again", 13): board::again()
 	kit::text(x, y, tw, h, s, 11.0, c, 1)
-result_card():
+card_shape() real[3]:
 	u := kit::U
 	linked := board::linked()
 	wide := linked && kit::W > 1.15 * kit::H
@@ -228,14 +232,23 @@ result_card():
 	else if linked:
 		pw = min(360.0 * u, 0.92 * kit::W)
 		ph = 500.0 * u
+	cw ~= pw
+	if wide: cw = 0.44 * pw
+	return [pw, ph, cw]
+result_card():
+	u := kit::U
+	linked := board::linked()
+	wide := linked && kit::W > 1.15 * kit::H
+	shape := card_shape()
+	pw := shape[0]
+	ph := shape[1]
+	cw := shape[2]
 	kit::dim(1.0)
 	left := (kit::W - pw) / 2.0
 	top := (kit::H - ph) / 2.0 + 27.0 * u * (1.0 - kit::popped())
 	board_look::slab(left, top, pw, ph, board_look::PLATE, 10)
 	board_look::slab(left - 5.0 * u, top, pw + 10.0 * u, 50.0 * u, board_look::BEAM, 11)
 	kit::text(left - 5.0 * u, top, pw + 10.0 * u, 50.0 * u, "Game over", 17.0, board_look::DARK, 1)
-	cw ~= pw
-	if wide: cw = 0.44 * pw
 	half := cw / 2.0
 	kit::text(left, top + 64.0 * u, half, 17.0 * u, "Score", kit::CAPTION, board_look::SOFT, 1)
 	bc ~= board_look::WHITE
@@ -251,42 +264,72 @@ result_card():
 	kit::text(left, top + 84.0 * u, half, 46.0 * u, sc, 37.0, board_look::WHITE, 1)
 	kit::text(left + half, top + 84.0 * u, half, 46.0 * u, bs, 37.0, bc, 1)
 	m := shippy::medal(G.score)
+	ms byte[>..] ~= []
+	mc ~= board_look::SOFT
 	if m > 0:
-		won byte[>..] ~= []
-		format(won, medal_name(m), " medal")
-		kit::text(left, top + 141.0 * u, cw, 26.0 * u, won, kit::SMALL, medal_color(m), 1)
+		format(ms, medal_name(m), " medal")
+		mc = medal_color(m)
 	else:
-		more byte[>..] ~= []
-		format(more, 10 - G.score, " more for bronze")
-		kit::text(left, top + 141.0 * u, cw, 26.0 * u, more, kit::SMALL, board_look::SOFT, 1)
+		format(ms, 10 - G.score, " more for bronze")
+	kit::text(left, top + 141.0 * u, cw, 26.0 * u, ms, kit::SMALL, mc, 1)
+	kx := left + 17.0 * u
+	room := cw - 34.0 * u
 	if linked:
-		verdict(left + 17.0 * u, top + 173.0 * u, cw - 34.0 * u, 40.0 * u)
+		verdict(kx, top + 173.0 * u, room, 40.0 * u)
 		if wide:
 			standings(left + cw, top + 64.0 * u, pw - cw - 17.0 * u, ph - 78.0 * u)
 		else:
-			standings(left + 17.0 * u, top + 220.0 * u, pw - 34.0 * u, 205.0 * u)
-	bx := left + 17.0 * u
+			standings(kx, top + 220.0 * u, room, 205.0 * u)
 	ky := top + ph - 65.0 * u
 	kh := 48.0 * u
 	gap := 8.0 * u
-	room := cw - 34.0 * u
 	if linked:
 		one := (room - 2.0 * gap) / 4.0
-		if board_look::key(bx, ky, 2.0 * one, kh, "Play again", 12):
+		if board_look::key(kx, ky, 2.0 * one, kh, "Play again", 12):
 			tap()
 			tap()
-		if board_look::key(bx + 2.0 * one + gap, ky, one, kh, "Board", 13): board_look::show()
-		if board_look::key(bx + 3.0 * one + 2.0 * gap, ky, one, kh, "Leave", 15): QUIT = true
+		if board_look::key(kx + 2.0 * one + gap, ky, one, kh, "Board", 13): board_look::show()
+		if board_look::key(kx + 3.0 * one + 2.0 * gap, ky, one, kh, "Leave", 15): QUIT = true
 	else:
 		two := (room - gap) / 2.0
-		if board_look::key(bx, ky, two, kh, "Play again", 12):
+		if board_look::key(kx, ky, two, kh, "Play again", 12):
 			tap()
 			tap()
-		if board_look::key(bx + two + gap, ky, two, kh, "Leave", 15): QUIT = true
-	if kit::PRESSED && !kit::TAKEN && G.t > 1.0:
-		if kit::PX < left || kit::PX > left + pw || kit::PY < top || kit::PY > top + ph:
-			kit::TAKEN = true
-			tap()
+		if board_look::key(kx + two + gap, ky, two, kh, "Leave", 15): QUIT = true
+	outside := kit::PX < left || kit::PX > left + pw || kit::PY < top || kit::PY > top + ph
+	if G.t > 1.0 && kit::PRESSED && !kit::TAKEN && outside:
+		kit::TAKEN = true
+		tap()
+prepare():
+	u := kit::U
+	linked := board::linked()
+	wide := linked && kit::W > 1.15 * kit::H
+	shape := card_shape()
+	pw := shape[0]
+	ph := shape[1]
+	cw := shape[2]
+	board_look::stock(board_look::PLATE, 10, pw, ph)
+	board_look::stock(board_look::BEAM, 11, pw + 10.0 * u, 50.0 * u)
+	room := cw - 34.0 * u
+	gap := 8.0 * u
+	kh := 48.0 * u
+	if linked:
+		one := (room - 2.0 * gap) / 4.0
+		board_look::stock(board_look::KEY, 12, 2.0 * one, kh)
+		board_look::stock(board_look::KEY, 13, one, kh)
+		board_look::stock(board_look::KEY, 15, one, kh)
+		width ~= pw - 34.0 * u
+		height ~= 205.0 * u / 5.0 - 3.0 * u
+		if wide:
+			width = pw - cw - 17.0 * u
+			height = (ph - 78.0 * u) / 5.0 - 3.0 * u
+		list := picks()
+		for k list: board_look::stock(board_look::BOX, board_look::coat(board::ROWS[k].place, board::ROWS[k].mine), width, height)
+		board_look::prepare()
+	else:
+		two := (room - gap) / 2.0
+		board_look::stock(board_look::KEY, 12, two, kh)
+		board_look::stock(board_look::KEY, 15, two, kh)
 menu_panel():
 	if !MENU_OPEN: return
 	u := kit::U
